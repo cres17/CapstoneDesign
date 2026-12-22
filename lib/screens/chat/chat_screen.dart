@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:capstone_porj/services/api_auth.dart';
+import 'package:capstone_porj/services/nickname_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -48,7 +49,8 @@ class _ChatScreenState extends State<ChatScreen> {
       final List<dynamic> rooms = jsonDecode(res.body)['rooms'];
       // user_id 목록 추출
       final userIds = rooms.map((room) => _getPartnerId(room)).toSet();
-      final nicknameMap = await _fetchNicknames(userIds);
+      final nicknameMap = await NicknameService.load(userIds);
+      if (!mounted) return;
       setState(() {
         _chatRooms = rooms;
         _userIdToNickname = nicknameMap;
@@ -59,28 +61,6 @@ class _ChatScreenState extends State<ChatScreen> {
         _isLoading = false;
       });
     }
-  }
-
-  // user_id → 닉네임 매핑 함수
-  Future<Map<String, String>> _fetchNicknames(Set<String> userIds) async {
-    Map<String, String> map = {};
-    for (final userId in userIds) {
-      try {
-        final res = await http.get(
-          Uri.parse('${AppConfig.serverUrl}/users/$userId'),
-          headers: await ApiAuth.headers(json: false),
-        );
-        if (res.statusCode == 200) {
-          final json = jsonDecode(res.body);
-          map[userId] = json['nickname'] ?? userId;
-        } else {
-          map[userId] = userId;
-        }
-      } catch (_) {
-        map[userId] = userId;
-      }
-    }
-    return map;
   }
 
   String _getPartnerId(Map room) {
@@ -102,7 +82,7 @@ class _ChatScreenState extends State<ChatScreen> {
       itemBuilder: (context, index) {
         final room = _chatRooms[index];
         final partnerId = _getPartnerId(room);
-        final partnerNickname = _userIdToNickname[partnerId] ?? partnerId;
+        final partnerNickname = _userIdToNickname[partnerId] ?? NicknameService.unknown;
         return ListTile(
           leading: CircleAvatar(
             backgroundColor: Colors.grey[200],

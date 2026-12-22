@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:capstone_porj/services/api_auth.dart';
+import 'package:capstone_porj/services/nickname_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -29,26 +30,20 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
     });
     final prefs = await SharedPreferences.getInstance();
     final userId = prefs.getInt('user_id');
-    print(
-      '[CallHistoryScreen] SharedPreferences에서 user_id로 user_id 읽음: $userId',
-    );
     if (userId == null) return;
     final url = Uri.parse('${AppConfig.serverUrl}/call-history/$userId');
     final res = await http.get(url, headers: await ApiAuth.headers(json: false));
-    print('서버 응답: ${res.body}');
     if (res.statusCode == 200) {
       final body = jsonDecode(res.body);
       final partners = body['partners'] ?? [];
-      print('partners: $partners');
       // user_id 목록 추출
       final userIds =
           partners
               .map((e) => e['partner_id'].toString())
               .toSet()
               .cast<String>();
-      print('userIds: $userIds');
-      final nicknameMap = await _fetchNicknames(userIds);
-      print('nicknameMap: $nicknameMap');
+      final nicknameMap = await NicknameService.load(userIds);
+      if (!mounted) return;
       setState(() {
         _partners = partners;
         _userIdToNickname = nicknameMap;
@@ -59,28 +54,6 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
         _isLoading = false;
       });
     }
-  }
-
-  // user_id → 닉네임 매핑 함수
-  Future<Map<String, String>> _fetchNicknames(Set<String> userIds) async {
-    Map<String, String> map = {};
-    for (final userId in userIds) {
-      try {
-        final res = await http.get(
-          Uri.parse('${AppConfig.serverUrl}/users/$userId'),
-          headers: await ApiAuth.headers(json: false),
-        );
-        if (res.statusCode == 200) {
-          final json = jsonDecode(res.body);
-          map[userId] = json['nickname'] ?? userId;
-        } else {
-          map[userId] = userId;
-        }
-      } catch (_) {
-        map[userId] = userId;
-      }
-    }
-    return map;
   }
 
   // 카드 클릭 시 동의/거절 다이얼로그
@@ -315,7 +288,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
         final partner = _partners[index];
         final step = partner['step'] ?? 1;
         final partnerId = partner['partner_id'].toString();
-        final partnerNickname = _userIdToNickname[partnerId] ?? partnerId;
+        final partnerNickname = _userIdToNickname[partnerId] ?? NicknameService.unknown;
 
         // 2, 3단계에서만 썸네일 노출
         final showProfile = (step == 2 || step == 3);

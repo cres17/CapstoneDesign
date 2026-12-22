@@ -1,16 +1,12 @@
 import 'package:capstone_porj/screens/analysis/analysis_detail_screen.dart';
-import 'package:capstone_porj/services/api_auth.dart';
+import 'package:capstone_porj/services/nickname_service.dart';
 import 'package:flutter/material.dart';
-import '../../constants/app_colors.dart';
 import '../../services/analysis_storage_service.dart';
+import '../../widgets/failed_call_card.dart';
 import 'dart:convert';
 import 'package:intl/intl.dart';
-import 'package:http/http.dart' as http;
-import '../../config/app_config.dart';
-import 'dart:async';
 import 'package:provider/provider.dart';
 import 'package:capstone_porj/providers/analysis_prediction_provider.dart';
-import 'package:capstone_porj/main.dart'; // routeObserver import 필요
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({Key? key}) : super(key: key);
@@ -19,62 +15,23 @@ class AnalysisScreen extends StatefulWidget {
   State<AnalysisScreen> createState() => _AnalysisScreenState();
 }
 
-class _AnalysisScreenState extends State<AnalysisScreen> with RouteAware {
+class _AnalysisScreenState extends State<AnalysisScreen> {
   List<Map<String, dynamic>> _analysisData = [];
   Map<String, String> _userIdToNickname = {}; // userId → 닉네임 매핑
-  Timer? _refreshTimer;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _loadAnalysis();
-    routeObserver.subscribe(this, ModalRoute.of(context)!);
-  }
-
-  @override
-  void dispose() {
-    _refreshTimer?.cancel();
-    routeObserver.unsubscribe(this);
-    super.dispose();
-  }
-
-  @override
-  void didPush() {
-    // 페이지가 화면에 나타날 때 타이머 시작
-    _startTimer();
-  }
-
-  @override
-  void didPopNext() {
-    // 다른 페이지에서 돌아왔을 때 타이머 시작
-    _startTimer();
-  }
-
-  @override
-  void didPop() {
-    // 페이지에서 나갈 때 타이머 중지
-    _refreshTimer?.cancel();
-  }
-
-  @override
-  void didPushNext() {
-    // 다른 페이지로 이동할 때 타이머 중지
-    _refreshTimer?.cancel();
-  }
-
-  void _startTimer() {
-    _refreshTimer?.cancel();
-    _refreshTimer = Timer.periodic(
-      const Duration(seconds: 3),
-      (_) => _loadAnalysis(),
-    );
-  }
+  late final AnalysisPredictionProvider _results;
 
   @override
   void initState() {
     super.initState();
+    // 분석이나 예측이 끝나면 통화 쪽에서 알려 준다
+    _results = context.read<AnalysisPredictionProvider>()..addListener(_loadAnalysis);
     _loadAnalysis();
-    // 타이머는 RouteAware에서 관리
+  }
+
+  @override
+  void dispose() {
+    _results.removeListener(_loadAnalysis);
+    super.dispose();
   }
 
   Future<void> _loadAnalysis() async {
@@ -83,7 +40,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> with RouteAware {
 
     // userId 목록 추출
     final userIds = data.map((e) => e['partner'].toString()).toSet();
-    final nicknameMap = await _fetchNicknames(userIds);
+    final nicknameMap = await NicknameService.load(userIds);
+    if (!mounted) return;
 
     setState(() {
       _analysisData = data;
@@ -91,37 +49,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> with RouteAware {
     });
   }
 
-  Future<Map<String, String>> _fetchNicknames(Set<String> userIds) async {
-    Map<String, String> map = {};
-    for (final userId in userIds) {
-      try {
-        final res = await http.get(
-          Uri.parse('${AppConfig.serverUrl}/users/$userId'),
-          headers: await ApiAuth.headers(json: false),
-        );
-        if (res.statusCode == 200) {
-          final json = jsonDecode(res.body);
-          map[userId] = json['nickname'] ?? userId;
-        } else {
-          map[userId] = userId;
-        }
-      } catch (_) {
-        map[userId] = userId;
-      }
-    }
-    return map;
-  }
-
   // 분석 데이터 전체 삭제 함수
   Future<void> _clearAnalysisData() async {
     await AnalysisStorageService().clear();
-    // Provider로 UI 갱신 알림
-    Provider.of<AnalysisPredictionProvider>(
-      context,
-      listen: false,
-    ).notifyUpdate();
-    // 또는 _loadAnalysis() 직접 호출해도 됨
-    // await _loadAnalysis();
+    _results.notifyUpdate();
   }
 
   @override
@@ -176,7 +107,13 @@ class _AnalysisScreenState extends State<AnalysisScreen> with RouteAware {
                           final analysis = filtered[index];
                           final partnerId = analysis['partner'].toString();
                           final partnerNickname =
-                              _userIdToNickname[partnerId] ?? partnerId;
+                              _userIdToNickname[partnerId] ?? NicknameService.unknown;
+                          if (analysis['failed'] == true) {
+                            return FailedCallCard(
+                              partner: partnerNickname,
+                              message: '${analysis['message']}',
+                            );
+                          }
                           // summary가 Map<String, Map<String, Map<String, String>>> 형태로 저장되어 있다고 가정
                           final summary = analysis['summary'];
                           Map<String, Map<String, Map<String, String>>>

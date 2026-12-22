@@ -25,94 +25,6 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
   List<Map<String, dynamic>> _partners = [];
   bool _isPartnerLoading = false;
 
-  // 위치 받아오기 및 API 요청
-  Future<void> _fetchDateSpots() async {
-    setState(() {
-      _isLoading = true;
-      _errorMsg = null;
-      _dateSpots = [];
-    });
-
-    try {
-      // 위치 권한 요청
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) {
-          setState(() {
-            _errorMsg = '위치 권한이 필요합니다.';
-            _isLoading = false;
-          });
-          return;
-        }
-      }
-      if (permission == LocationPermission.deniedForever) {
-        setState(() {
-          _errorMsg = '위치 권한이 영구적으로 거부되었습니다. 설정에서 권한을 허용해주세요.';
-          _isLoading = false;
-        });
-        return;
-      }
-
-      // 현재 위치 받아오기
-      Position position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-      );
-
-      double mapX = position.longitude;
-      double mapY = position.latitude;
-
-      print('현재 위치: 경도(mapX)=$mapX, 위도(mapY)=$mapY');
-
-      // TourAPI 서비스 키는 서버에만 있으므로 서버의 /api/date-spots를 거쳐 조회한다
-      final url = Uri.parse(
-        '${AppConfig.serverUrl}/api/date-spots',
-      ).replace(queryParameters: {'lat': '$mapY', 'lng': '$mapX', 'rows': '10'});
-
-      final response = await http.get(
-        url,
-        headers: await ApiAuth.headers(json: false),
-      );
-      print('응답 코드: ${response.statusCode}');
-      final decodedBody = utf8.decode(response.bodyBytes);
-      print('응답 본문: $decodedBody');
-
-      if (response.statusCode == 200) {
-        final document = xml.XmlDocument.parse(decodedBody);
-        final items = document.findAllElements('item');
-        List<Map<String, dynamic>> spots = [];
-        for (var item in items) {
-          spots.add({
-            'title': item.getElement('title')?.text ?? '',
-            'description': item.getElement('addr1')?.text ?? '',
-            'location': item.getElement('addr1')?.text ?? '',
-            'rating': 4.0, // 별점 데이터가 없으므로 임의값
-            'tags': ['음식점', '데이트'],
-            'imageUrl':
-                item.getElement('firstimage')?.text.isNotEmpty == true
-                    ? item.getElement('firstimage')!.text
-                    : 'https://via.placeholder.com/150',
-          });
-        }
-        setState(() {
-          _dateSpots = spots;
-          _isLoading = false;
-        });
-      } else {
-        setState(() {
-          _errorMsg = 'API 요청 실패: ${response.statusCode}';
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      setState(() {
-        _errorMsg = '오류 발생: $e';
-        _isLoading = false;
-      });
-      print('오류 발생: $e');
-    }
-  }
-
   // 3단계 상대방 목록 불러오기
   Future<void> _fetchDatePartners() async {
     setState(() {
@@ -122,29 +34,13 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
     });
     try {
       final int myUserId = await _getMyUserId();
-      print('========== [데이트 추천 디버깅] ==========');
-      print('내 userId: $myUserId');
       final url = '${AppConfig.serverUrl}/date-partners/$myUserId';
-      print('서버로 요청하는 URL: $url');
       final response = await http.get(
         Uri.parse(url),
         headers: await ApiAuth.headers(json: false),
       );
-      print('서버 응답 코드: ${response.statusCode}');
-      print('서버 응답 body: ${response.body}');
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
-        print('서버에서 받은 partners(raw): ${data['partners']}');
-        if (data['partners'] is List && data['partners'].isNotEmpty) {
-          for (var i = 0; i < data['partners'].length; i++) {
-            final p = data['partners'][i];
-            print(
-              '상대방[$i] partner_id: ${p['partner_id']}, nickname: ${p['nickname']}, lat: ${p['latitude']}, lng: ${p['longitude']}',
-            );
-          }
-        } else {
-          print('서버에서 받은 partners가 비어있음');
-        }
         setState(() {
           _partners = List<Map<String, dynamic>>.from(data['partners']);
           _isPartnerLoading = false;
@@ -160,25 +56,13 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
         _errorMsg = '상대방 목록 오류: $e';
         _isPartnerLoading = false;
       });
-      print('상대방 목록 오류: $e');
     }
-    print('=========================================');
   }
 
   // 내 userId 가져오는 함수 (예시, 실제 구현에 맞게 수정)
   Future<int> _getMyUserId() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getInt('user_id') ?? -1;
-  }
-
-  // 중간값 계산 함수
-  Map<String, double> _getMidPoint(
-    double lat1,
-    double lng1,
-    double lat2,
-    double lng2,
-  ) {
-    return {'lat': (lat1 + lat2) / 2, 'lng': (lng1 + lng2) / 2};
   }
 
   // 중간값 위치로 데이트 장소 추천
@@ -232,20 +116,6 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
 
   // 1. 버튼 클릭 핸들러 (이 함수가 반드시 있어야 함)
   Future<void> _onRecommendButtonPressed() async {
-    print('데이트장소 추천 버튼 클릭됨');
-    final prefs = await SharedPreferences.getInstance();
-    dynamic rawUserId =
-        prefs.get('user_id') ?? prefs.get('userId') ?? prefs.get('id');
-    print(
-      '[JWT] SharedPreferences에 저장된 userId raw 값: $rawUserId, 타입: ${rawUserId.runtimeType}',
-    );
-    int? jwtUserId;
-    if (rawUserId is int) {
-      jwtUserId = rawUserId;
-    } else if (rawUserId is String) {
-      jwtUserId = int.tryParse(rawUserId);
-    }
-    print('[JWT] 변환된 userId: $jwtUserId');
     setState(() {
       _isPartnerLoading = true;
       _errorMsg = null;
@@ -265,7 +135,6 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
         _errorMsg = '3단계까지 간 상대방이 없습니다.';
         _hasRequested = true;
       });
-      print('3단계까지 간 상대방이 없습니다.');
       return;
     }
 
@@ -311,11 +180,9 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
         _errorMsg = '상대방을 선택해주세요.';
         _hasRequested = true;
       });
-      print('상대방 선택 안함');
       return;
     }
 
-    print('선택된 상대방: $selected');
 
     // 3. 내 위치 받아오기
     LocationPermission permission = await Geolocator.checkPermission();
@@ -326,7 +193,6 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
           _errorMsg = '위치 권한이 필요합니다.';
           _hasRequested = true;
         });
-        print('위치 권한 거부됨');
         return;
       }
     }
@@ -335,7 +201,6 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
         _errorMsg = '위치 권한이 영구적으로 거부되었습니다. 설정에서 권한을 허용해주세요.';
         _hasRequested = true;
       });
-      print('위치 권한 영구 거부');
       return;
     }
 
@@ -355,12 +220,10 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
             ? double.tryParse(selected['longitude']) ?? 0
             : (selected['longitude'] ?? 0);
 
-    print('내 위치: $myLat, $myLng / 상대 위치: $partnerLat, $partnerLng');
 
     double midLat = (myLat + partnerLat) / 2;
     double midLng = (myLng + partnerLng) / 2;
 
-    print('중간값 위치: $midLat, $midLng');
 
     // 5. 중간값 위치로 데이트 장소 추천
     await _fetchDateSpotsAt(midLat, midLng);
