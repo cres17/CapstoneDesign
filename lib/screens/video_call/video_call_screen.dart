@@ -7,7 +7,7 @@ import 'package:capstone_porj/screens/video_call/loading_screen.dart';
 import 'package:capstone_porj/services/api_auth.dart';
 import 'package:capstone_porj/services/auth_service.dart';
 import 'package:capstone_porj/services/call_analysis_job.dart';
-import 'package:capstone_porj/services/match_finder.dart';
+import 'package:capstone_porj/services/partner_finder.dart';
 import 'package:capstone_porj/widgets/face_mask_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -58,7 +58,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
 
   late final Future<void> _renderersReady = _initRenderers();
   late final StreamSubscription<DetectedFrame> _frameSubscription;
-  MatchFinder? _matchFinder;
+  PartnerFinder? _partnerFinder;
   Timer? _connectTimer;
 
   CallPhase _phase = CallPhase.preparing;
@@ -82,7 +82,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
 
   @override
   void dispose() {
-    _matchFinder?.cancel();
+    _partnerFinder?.cancel();
     _connectTimer?.cancel();
     _frameSubscription.cancel();
     _frame?.image.dispose();
@@ -116,7 +116,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   }
 
   void _fail(String message) {
-    _matchFinder?.cancel();
+    _partnerFinder?.cancel();
     _connectTimer?.cancel();
     // 오류 화면에서는 카메라를 끄고 다른 사람과 매칭되지 않게 한다
     _signaling.disconnect();
@@ -149,7 +149,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       if (!mounted) return _signaling.disconnect();
 
       _setPhase(CallPhase.matching);
-      final finder = _matchFinder = MatchFinder();
+      final finder = _partnerFinder = PartnerFinder();
       final partnerId = await finder.find();
       // 찾는 동안 전화가 먼저 걸려 왔으면 취소되어 null이다
       if (partnerId == null || !mounted || _phase != CallPhase.matching) return;
@@ -185,7 +185,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     final canAccept =
         _phase == CallPhase.matching || _phase == CallPhase.connecting;
     if (!mounted || !canAccept) return;
-    _matchFinder?.cancel();
+    _partnerFinder?.cancel();
     _partnerId = int.tryParse(callerId);
     _beginConnecting();
     try {

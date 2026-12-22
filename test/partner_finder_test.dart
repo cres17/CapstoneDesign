@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:capstone_porj/config/app_config.dart';
-import 'package:capstone_porj/services/match_finder.dart';
+import 'package:capstone_porj/services/partner_finder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,8 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({'jwtToken': 'token'}));
 
-  MatchFinder finder(MockClientHandler handler) =>
-      MatchFinder(client: MockClient(handler), retryDelay: Duration.zero);
+  PartnerFinder finder(MockClientHandler handler) =>
+      PartnerFinder(client: MockClient(handler), retryDelay: Duration.zero);
 
   test('상대가 없으면 다시 요청하고 정해지면 id를 돌려준다', () async {
     var requests = 0;
@@ -30,7 +30,7 @@ void main() {
 
   test('취소하면 기다리던 중이라도 멈추고 더 요청하지 않는다', () async {
     var requests = 0;
-    final waiting = MatchFinder(
+    final waiting = PartnerFinder(
       client: MockClient((_) async {
         requests++;
         return http.Response('{}', 404);

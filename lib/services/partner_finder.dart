@@ -18,8 +18,8 @@ class MatchException implements Exception {
 ///
 /// 화면을 닫거나 전화가 먼저 걸려 오면 [cancel]로 멈춘다. 상대가 없는 것(404)은 계속 기다리지만,
 /// 로그인이 풀렸거나 서버에 계속 연결되지 않으면 [MatchException]으로 알린다.
-class MatchFinder {
-  MatchFinder({
+class PartnerFinder {
+  PartnerFinder({
     http.Client? client,
     this.retryDelay = const Duration(seconds: 3),
     this.maxFailures = 5,

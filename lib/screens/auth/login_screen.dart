@@ -4,7 +4,6 @@ import '../../constants/app_colors.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_text_field.dart';
 import '../main/main_screen.dart';
-import '../../services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({Key? key}) : super(key: key);
@@ -19,11 +18,13 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _errorMessage;
 
   Future<void> _handleLogin() async {
+    setState(() => _errorMessage = null);
     try {
       final error = await AuthService.login(
         _idController.text.trim(),
         _pwController.text.trim(),
       );
+      if (!mounted) return;
       if (error == null) {
         // Provider 등 상태관리 갱신 필요시 여기에 추가
         // 예: UserProvider.of(context, listen: false).setUserId(새로운 userId);
@@ -101,6 +102,18 @@ class _LoginScreenState extends State<LoginScreen> {
                 obscureText: true,
                 prefixIcon: const Icon(Icons.lock_outline),
               ),
+
+              // 서버가 알려 준 실패 이유
+              if (_errorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    _errorMessage!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
 
               const SizedBox(height: 40),
 
