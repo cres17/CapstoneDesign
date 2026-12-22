@@ -34,6 +34,7 @@ void main() {
       '1': '하늘1',
       '2': '하늘2',
     });
-    expect(requested, ['1', '2', '2']);
+    // 처음 두 요청은 동시에 보내므로 순서는 정해져 있지 않다
+    expect(requested, unorderedEquals(['1', '2', '2']));
   });
 }
