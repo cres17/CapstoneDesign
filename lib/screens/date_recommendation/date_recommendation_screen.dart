@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../constants/app_colors.dart';
 import '../../models/date_spot.dart';
 import '../../services/daon_api.dart';
 import '../../widgets/busy_button.dart';
