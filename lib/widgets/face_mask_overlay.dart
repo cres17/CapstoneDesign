@@ -81,7 +81,7 @@ class _FaceCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const ColoredBox(
-      color: Color(0xFF1E1A24),
+      color: Color(0xFF1E1229),
       child: Center(
         child: Text(
           '상대 얼굴을 가리고 있어요',
@@ -129,7 +129,7 @@ class FaceMaskPainter extends CustomPainter {
     final imageSize = Size(image.width.toDouble(), image.height.toDouble());
     canvas.save();
     canvas.clipRect(bounds);
-    canvas.drawRect(bounds, Paint()..color = const Color(0xFF1E1A24));
+    canvas.drawRect(bounds, Paint()..color = const Color(0xFF1E1229));
     canvas.drawImageRect(
       image,
       Offset.zero & imageSize,

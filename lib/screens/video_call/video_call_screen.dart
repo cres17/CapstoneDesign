@@ -15,11 +15,14 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 import '../../constants/app_colors.dart';
+import '../../constants/app_theme.dart';
 import '../../services/permission_service.dart';
 import '../../services/recorder_service.dart';
 import '../../services/signaling_service.dart';
 import '../../services/webrtc_face_detection.dart';
 import '../../utils/app_log.dart';
+import '../../widgets/daon_logo.dart';
+import '../../widgets/state_message.dart';
 
 enum CallPhase {
   /// 권한 확인과 서버 연결
@@ -66,6 +69,9 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   DetectedFrame? _frame;
   int? _partnerId;
   bool _isMicMuted = false;
+  bool _isRecording = false;
+  Timer? _clock;
+  int _callSeconds = 0;
 
   @override
   void initState() {
@@ -84,6 +90,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   void dispose() {
     _partnerFinder?.cancel();
     _connectTimer?.cancel();
+    _clock?.cancel();
     _frameSubscription.cancel();
     _frame?.image.dispose();
     unawaited(_faceDetection.dispose());
@@ -208,6 +215,9 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     _connectTimer?.cancel();
     _setPhase(CallPhase.inCall);
     _faceDetection.start(_remoteBoundaryKey);
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _callSeconds++);
+    });
     unawaited(_startRecording());
   }
 
@@ -215,6 +225,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     try {
       await _recorder.start();
       await _recorder.setPaused(_isMicMuted);
+      if (mounted) setState(() => _isRecording = true);
     } catch (error) {
       // 녹음하지 못해도 통화는 계속한다. 분석 화면에는 녹음이 없다고 표시된다
       appLog('[VideoCall] 녹음 시작 실패: ${error.runtimeType}');
@@ -260,6 +271,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     final partner = _partnerId?.toString();
 
     if (notifyPartner) _signaling.sendEndCall();
+    _clock?.cancel();
     _faceDetection.stop();
     final audioPath = await _recorder.stop();
     if (partner != null) {
@@ -310,7 +322,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
         if (!didPop) _finishCall();
       },
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: busy ? AppColors.night : AppColors.lavender,
         body: switch (_phase) {
           CallPhase.error => _buildError(),
           CallPhase.inCall || CallPhase.ending => _buildCall(),
@@ -321,21 +333,66 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   }
 
   Widget _buildWaiting() {
-    return Center(
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const CircularProgressIndicator(color: AppColors.primary),
-          const SizedBox(height: 20),
-          Text(switch (_phase) {
-            CallPhase.matching => '대화할 상대를 찾고 있어요',
-            CallPhase.connecting => '상대와 연결하고 있어요',
-            _ => '통화를 준비하고 있어요',
-          }, style: const TextStyle(color: Colors.white, fontSize: 18)),
-          const SizedBox(height: 30),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('취소'),
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox.square(
+                      dimension: 176,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Positioned.fill(
+                            child: CircularProgressIndicator(
+                              strokeWidth: 5,
+                              backgroundColor: AppColors.lilac,
+                            ),
+                          ),
+                          DaonBadge(size: 148),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        switch (_phase) {
+                          CallPhase.matching => '대화할 상대를 찾고 있어요',
+                          CallPhase.connecting => '상대와 연결하고 있어요',
+                          _ => '통화를 준비하고 있어요',
+                        },
+                        textAlign: TextAlign.center,
+                        style: text.headlineSmall,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '서로의 얼굴은 가려진 채 시작해요. 통화는 대화 분석을 위해 녹음되고, 분석이 끝나면 녹음 파일을 지워요.',
+                      textAlign: TextAlign.center,
+                      style: text.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: AppTheme.quietButton(Colors.white),
+                onPressed: () => Navigator.pop(context),
+                child: const Text('취소'),
+              ),
+            ),
           ),
         ],
       ),
@@ -343,98 +400,199 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   }
 
   Widget _buildError() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.videocam_off, color: Colors.white70, size: 56),
-            const SizedBox(height: 16),
-            Text(
-              _errorMessage,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white, fontSize: 16),
+    return SafeArea(
+      child: Column(
+        children: [
+          Expanded(
+            child: StateMessage(
+              icon: Icons.videocam_off_outlined,
+              title: '통화를 시작하지 못했어요',
+              description: _errorMessage,
+              actionLabel: '다시 시도',
+              onAction: _retry,
             ),
-            const SizedBox(height: 24),
-            ElevatedButton(onPressed: _retry, child: const Text('다시 시도')),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('돌아가기', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('돌아가기'),
+          ),
+          const SizedBox(height: 16),
+        ],
       ),
     );
   }
 
+  String get _callStatus {
+    final minutes = (_callSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (_callSeconds % 60).toString().padLeft(2, '0');
+    final recording =
+        !_isRecording
+            ? ''
+            : _isMicMuted
+            ? '  녹음 멈춤'
+            : '  녹음 중';
+    return '$minutes:$seconds$recording';
+  }
+
   Widget _buildCall() {
-    return Stack(
+    return Column(
       children: [
-        // 얼굴 감지에 쓸 원본 영상. 바로 위의 FaceMaskOverlay가 항상 덮는다
-        Positioned.fill(
-          child: RepaintBoundary(
-            key: _remoteBoundaryKey,
-            child: RTCVideoView(_remoteRenderer),
-          ),
-        ),
-        Positioned.fill(child: FaceMaskOverlay(frame: _frame)),
-        Positioned(
-          top: 48,
-          right: 20,
-          child: Container(
-            width: 120,
-            height: 160,
-            decoration: BoxDecoration(
-              color: Colors.grey[800],
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.white, width: 2),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: RTCVideoView(
-                _localRenderer,
-                mirror: true,
-                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          bottom: 40,
-          left: 0,
-          right: 0,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        Expanded(
+          child: Stack(
             children: [
-              IconButton(
-                tooltip: _isMicMuted ? '마이크 켜기' : '마이크 끄기',
-                icon: Icon(
-                  _isMicMuted ? Icons.mic_off : Icons.mic,
-                  color: Colors.white,
-                  size: 30,
+              // 얼굴 감지에 쓸 원본 영상. 바로 위의 FaceMaskOverlay가 항상 덮는다
+              Positioned.fill(
+                child: RepaintBoundary(
+                  key: _remoteBoundaryKey,
+                  child: RTCVideoView(_remoteRenderer),
                 ),
-                onPressed: _toggleMic,
               ),
-              IconButton.filled(
-                tooltip: '통화 종료',
-                style: IconButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  fixedSize: const Size.square(60),
+              Positioned.fill(child: FaceMaskOverlay(frame: _frame)),
+              Positioned.fill(
+                child: SafeArea(
+                  bottom: false,
+                  minimum: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _CallStatus(
+                        label: _callStatus,
+                        recording: _isRecording && !_isMicMuted,
+                      ),
+                      Container(
+                        width: 112,
+                        height: 152,
+                        decoration: BoxDecoration(
+                          color: AppColors.nightButton,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(18),
+                          child: RTCVideoView(
+                            _localRenderer,
+                            mirror: true,
+                            objectFit:
+                                RTCVideoViewObjectFit
+                                    .RTCVideoViewObjectFitCover,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                icon: const Icon(Icons.call_end, color: Colors.white, size: 30),
-                onPressed: _phase == CallPhase.inCall ? _finishCall : null,
-              ),
-              IconButton(
-                tooltip: '카메라 전환',
-                icon: const Icon(
-                  Icons.switch_camera,
-                  color: Colors.white,
-                  size: 30,
-                ),
-                onPressed: _signaling.switchCamera,
               ),
             ],
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _CallButton(
+                  icon:
+                      _isMicMuted ? Icons.mic_off_rounded : Icons.mic_none_rounded,
+                  label: _isMicMuted ? '마이크 켜기' : '마이크 끄기',
+                  background:
+                      _isMicMuted ? Colors.white : AppColors.nightButton,
+                  foreground: _isMicMuted ? AppColors.night : Colors.white,
+                  onPressed: _toggleMic,
+                ),
+                _CallButton(
+                  icon: Icons.call_end_rounded,
+                  label: '통화 종료',
+                  size: 68,
+                  background: AppColors.hangUp,
+                  onPressed: _phase == CallPhase.inCall ? _finishCall : null,
+                ),
+                _CallButton(
+                  icon: Icons.cameraswitch_outlined,
+                  label: '카메라 전환',
+                  onPressed: _signaling.switchCamera,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CallStatus extends StatelessWidget {
+  const _CallStatus({required this.label, required this.recording});
+
+  final String label;
+  final bool recording;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    decoration: const ShapeDecoration(
+      color: Color(0x99000000),
+      shape: StadiumBorder(),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (recording) ...[
+          const Icon(Icons.circle, size: 9, color: Color(0xFFFF6B84)),
+          const SizedBox(width: 7),
+        ],
+        Text(label, style: const TextStyle(fontSize: 14, color: Colors.white)),
+      ],
+    ),
+  );
+}
+
+class _CallButton extends StatelessWidget {
+  const _CallButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.size = 58,
+    this.background = AppColors.nightButton,
+    this.foreground = Colors.white,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final double size;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: 68,
+          child: Center(
+            child: IconButton(
+              tooltip: label,
+              style: IconButton.styleFrom(
+                fixedSize: Size.square(size),
+                backgroundColor: background,
+                foregroundColor: foreground,
+                disabledBackgroundColor: background.withValues(alpha: 0.5),
+              ),
+              icon: Icon(icon, size: 28),
+              onPressed: onPressed,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        ExcludeSemantics(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 13, color: Colors.white),
           ),
         ),
       ],

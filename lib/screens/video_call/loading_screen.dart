@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 
 class LoadingScreen extends StatefulWidget {
-  const LoadingScreen({Key? key}) : super(key: key);
+  const LoadingScreen({super.key});
 
   @override
   State<LoadingScreen> createState() => _LoadingScreenState();
@@ -24,19 +24,25 @@ class _LoadingScreenState extends State<LoadingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      backgroundColor: Colors.black,
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircularProgressIndicator(color: Colors.purple),
-            SizedBox(height: 30),
-            Text(
-              '통화가 종료되었습니다',
-              style: TextStyle(color: Colors.white, fontSize: 20),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 28),
+              Text('통화가 종료되었습니다', style: text.headlineSmall),
+              const SizedBox(height: 6),
+              Text(
+                '대화를 분석하고 있어요. 결과는 대화 분석과 호감도 예측에서 볼 수 있어요.',
+                textAlign: TextAlign.center,
+                style: text.bodySmall,
+              ),
+            ],
+          ),
         ),
       ),
     );

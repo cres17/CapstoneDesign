@@ -1,16 +1,20 @@
 import 'dart:io';
+
 import 'package:flutter/material.dart';
-import 'package:capstone_porj/services/api_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:geolocator/geolocator.dart';
-import '../../config/app_config.dart';
-import '../../services/auth_service.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../constants/app_colors.dart';
-import '../../widgets/custom_button.dart';
+import '../../services/auth_service.dart';
+import '../../widgets/confirm_dialog.dart';
+import '../../widgets/partner_avatar.dart';
+import '../../widgets/soft_card.dart';
 import '../splash/splash_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({Key? key}) : super(key: key);
+  const SettingsScreen({super.key});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -22,6 +26,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _nickname = '';
   String _username = '';
   bool _updatingLocation = false;
+  bool _updatingPhoto = false;
 
   File? _profileImageFile;
 
@@ -33,7 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadUserInfo() async {
     final prefs = await SharedPreferences.getInstance();
-    final path = prefs.getString('profile_image_path');
+    final path = prefs.getString(AuthService.profileImagePathKey);
     final file =
         (path != null && await File(path).exists()) ? File(path) : null;
     if (!mounted) return;
@@ -45,197 +50,154 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
-  ImageProvider? get _profileImage {
-    if (_profileImageFile != null) return FileImage(_profileImageFile!);
-    if (_userId != null) {
-      return NetworkImage('${AppConfig.serverUrl}/user-profile/$_userId', headers: ApiAuth.imageHeaders());
-    }
-    return null;
-  }
-
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showNotReady(String feature) => _showMessage('$feature은 아직 준비 중이에요.');
+
+  /// 프로필 사진을 골라 서버에 올린다.
+  Future<void> _changePhoto() async {
+    if (_updatingPhoto) return;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1080,
+        maxHeight: 1080,
+      );
+      if (picked == null || !mounted) return;
+      setState(() => _updatingPhoto = true);
+      final directory = await getApplicationDocumentsDirectory();
+      final file = await File(picked.path).copy(
+        '${directory.path}/profile_${DateTime.now().millisecondsSinceEpoch}.png',
+      );
+      final error = await AuthService.uploadProfileImage(file);
+      if (error != null) {
+        _showMessage(error);
+        return;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(AuthService.profileImagePathKey, file.path);
+      if (mounted) setState(() => _profileImageFile = file);
+      _showMessage('프로필 사진을 바꿨어요.');
+    } catch (_) {
+      _showMessage('사진을 바꾸지 못했어요. 잠시 후 다시 시도해주세요.');
+    } finally {
+      if (mounted) setState(() => _updatingPhoto = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 프로필 정보 섹션
-              const Text(
-                '내 정보',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-
-              // 프로필 카드
-              Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                elevation: 3,
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 40,
-                        backgroundColor: AppColors.lightGrey,
-                        backgroundImage: _profileImage,
-                        onBackgroundImageError:
-                            _profileImage == null ? null : (_, __) {},
-                        child:
-                            _profileImage == null
-                                ? Icon(
-                                  Icons.person,
-                                  size: 40,
-                                  color: Colors.grey[400],
-                                )
-                                : null,
-                      ),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _nickname.isEmpty ? '닉네임 없음' : _nickname,
-                              style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _username,
-                              style: TextStyle(color: Colors.grey[600]),
-                            ),
-                            const SizedBox(height: 8),
-                            OutlinedButton(
-                              onPressed: () {
-                                // 프로필 편집 기능
-                              },
-                              style: OutlinedButton.styleFrom(
-                                side: BorderSide(color: AppColors.primary),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                              ),
-                              child: const Text('프로필 편집'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // 계정 설정
-              const Text(
-                '계정 설정',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              SettingsListItem(
-                icon: Icons.person_outline,
-                title: '개인 정보',
-                onTap: () {},
-              ),
-              SettingsListItem(
-                icon: Icons.location_on_outlined,
-                title: _updatingLocation ? '주소(위치) 갱신 중…' : '주소 수정',
-                onTap: () {
-                  _showAddressEditDialog(context);
-                },
-              ),
-              SettingsListItem(
-                icon: Icons.notifications_outlined,
-                title: '알림 설정',
-                onTap: () {},
-              ),
-
-              const SizedBox(height: 24),
-
-              // 앱 설정
-              const Text(
-                '앱 설정',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              SettingsListItem(
-                icon: Icons.language_outlined,
-                title: '언어 설정',
-                onTap: () {},
-              ),
-              SettingsListItem(
-                icon: Icons.color_lens_outlined,
-                title: '테마 설정',
-                onTap: () {},
-              ),
-              SettingsListItem(
-                icon: Icons.security_outlined,
-                title: '보안 및 개인정보',
-                onTap: () {},
-              ),
-
-              const SizedBox(height: 24),
-
-              // 로그아웃 및 회원탈퇴
-              CustomButton(
-                text: '로그아웃',
-                onPressed: () {
-                  _showLogoutDialog(context);
-                },
-                backgroundColor: Colors.grey[200],
-                textColor: Colors.black87,
-              ),
-              const SizedBox(height: 12),
-              CustomButton(
-                text: '회원 탈퇴',
-                onPressed: () {
-                  _showDeleteAccountDialog(context);
-                },
-                backgroundColor: Colors.red[50],
-                textColor: Colors.red,
-              ),
-
-              const SizedBox(height: 40),
-
-              // 앱 정보
-              Center(
-                child: Column(
+    final text = Theme.of(context).textTheme;
+    return TabPage(
+      title: '설정',
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+        children: [
+          SoftCard(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 14,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      '버전 1.0.0',
-                      style: TextStyle(color: Colors.grey[600], fontSize: 14),
+                    ProfileAvatar(
+                      userId: _userId,
+                      file: _profileImageFile,
+                      size: 76,
                     ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Made by 다온',
-                      style: TextStyle(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.bold,
+                    const SizedBox(width: 16),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _nickname.isEmpty ? '닉네임 없음' : _nickname,
+                            style: text.titleLarge?.copyWith(fontSize: 21),
+                          ),
+                          Text(_username, style: text.bodySmall),
+                        ],
                       ),
                     ),
                   ],
                 ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(64, 46),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    textStyle: text.labelLarge?.copyWith(fontSize: 15),
+                  ),
+                  onPressed: _updatingPhoto ? null : _changePhoto,
+                  child: Text(_updatingPhoto ? '올리는 중' : '사진 바꾸기'),
+                ),
+              ],
+            ),
+          ),
+          _SettingsSection(
+            title: '계정 설정',
+            items: [
+              SettingsListItem(
+                icon: Icons.person_outline_rounded,
+                title: '개인 정보',
+                onTap: () => _showNotReady('개인 정보 수정'),
               ),
-
-              const SizedBox(height: 20),
+              SettingsListItem(
+                icon: Icons.location_on_outlined,
+                title: _updatingLocation ? '주소(위치) 갱신 중' : '주소 수정',
+                onTap: () => _showAddressEditDialog(context),
+              ),
+              SettingsListItem(
+                icon: Icons.notifications_none_rounded,
+                title: '알림 설정',
+                onTap: () => _showNotReady('알림 설정'),
+              ),
             ],
           ),
-        ),
+          _SettingsSection(
+            title: '앱 설정',
+            items: [
+              SettingsListItem(
+                icon: Icons.language_rounded,
+                title: '언어 설정',
+                onTap: () => _showNotReady('언어 설정'),
+              ),
+              SettingsListItem(
+                icon: Icons.palette_outlined,
+                title: '테마 설정',
+                onTap: () => _showNotReady('테마 설정'),
+              ),
+              SettingsListItem(
+                icon: Icons.shield_outlined,
+                title: '보안 및 개인정보',
+                onTap: () => _showNotReady('보안 및 개인정보 설정'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: AppColors.deepPurple,
+            ),
+            onPressed: () => _showLogoutDialog(context),
+            child: const Text('로그아웃'),
+          ),
+          const SizedBox(height: 4),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            onPressed: _deleteAccount,
+            child: const Text('회원 탈퇴'),
+          ),
+          const SizedBox(height: 12),
+          Text('버전 1.0.0', textAlign: TextAlign.center, style: text.bodySmall),
+        ],
       ),
     );
   }
@@ -248,7 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           (dialogContext) => AlertDialog(
             title: const Text('주소 수정'),
             content: const Text(
-              '현재 위치로 내 주소(위치)를 갱신합니다.\n데이트 장소 추천은 이 위치와 상대방 위치의 중간 지점을 기준으로 합니다.',
+              '현재 위치로 내 주소를 갱신해요. 상대방이 데이트 장소를 추천받을 때 두 사람의 중간 지점을 찾는 데 쓰여요.',
             ),
             actions: [
               TextButton(
@@ -335,59 +297,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _showDeleteAccountDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('회원 탈퇴'),
-            content: const Text(
-              '정말 탈퇴하시겠습니까? 계정과 관련된 모든 데이터가 삭제됩니다. 이 작업은 되돌릴 수 없습니다.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('취소'),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(foregroundColor: Colors.red),
-                onPressed: () async {
-                  Navigator.pop(dialogContext);
-                  final error = await AuthService.deleteAccount();
-                  if (error != null) {
-                    _showMessage(error);
-                    return;
-                  }
-                  _goToStart();
-                },
-                child: const Text('탈퇴하기'),
-              ),
+  Future<void> _deleteAccount() async {
+    final confirmed = await confirmDelete(
+      context,
+      title: '회원 탈퇴',
+      message: '계정과 통화내역, 채팅, 프로필 사진이 모두 삭제되고 되돌릴 수 없어요.',
+      action: '탈퇴하기',
+    );
+    if (!confirmed) return;
+    final error = await AuthService.deleteAccount();
+    if (error != null) {
+      _showMessage(error);
+      return;
+    }
+    _goToStart();
+  }
+}
+
+class _SettingsSection extends StatelessWidget {
+  const _SettingsSection({required this.title, required this.items});
+
+  final String title;
+  final List<Widget> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 24, 4, 10),
+          child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        SoftCard(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0) const Divider(indent: 18, endIndent: 18),
+                items[i],
+              ],
             ],
           ),
+        ),
+      ],
     );
   }
 }
 
 class SettingsListItem extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final VoidCallback onTap;
-  final Widget? trailing;
-
   const SettingsListItem({
-    Key? key,
+    super.key,
     required this.icon,
     required this.title,
     required this.onTap,
-    this.trailing,
-  }) : super(key: key);
+  });
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: Icon(icon, color: AppColors.primary),
-      title: Text(title),
-      trailing: trailing ?? const Icon(Icons.arrow_forward_ios, size: 16),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+      leading: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: AppColors.lavender,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Icon(icon, color: AppColors.primary, size: 21),
+      ),
+      title: Text(title, style: Theme.of(context).textTheme.bodyLarge),
+      trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.sub),
       onTap: onTap,
     );
   }

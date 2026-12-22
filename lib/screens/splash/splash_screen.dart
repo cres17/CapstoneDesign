@@ -1,99 +1,85 @@
 import 'package:flutter/material.dart';
+
 import '../../constants/app_colors.dart';
-import '../../widgets/custom_button.dart';
+import '../../widgets/daon_logo.dart';
 import '../auth/login_screen.dart';
 import '../auth/signup_screen.dart';
 
 class SplashScreen extends StatelessWidget {
-  const SplashScreen({Key? key}) : super(key: key);
+  const SplashScreen({super.key});
+
+  void _open(BuildContext context, Widget screen) {
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+  }
 
   @override
   Widget build(BuildContext context) {
+    const size = Size(64, 60);
+    const label = TextStyle(fontSize: 18, fontWeight: FontWeight.w700);
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.primary, Color(0xFFCC84FF)],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // 로고 이미지
-                Container(
-                  width: 120,
-                  height: 120,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white,
-                  ),
-                  child: Center(
-                    child: Text(
-                      '다온',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
+      backgroundColor: AppColors.primary,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder:
+              (context, box) => SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: box.maxHeight),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: box.maxHeight * 0.2,
+                          bottom: 40,
+                        ),
+                        child: Center(
+                          child: DaonLogo(
+                            width: (box.maxWidth * 0.52).clamp(140, 240),
+                          ),
+                        ),
                       ),
-                    ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: AppColors.primary,
+                              minimumSize: size,
+                            ),
+                            onPressed: () => _open(context, const LoginScreen()),
+                            child: const Text('로그인', style: label),
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF6929A0),
+                              foregroundColor: Colors.white,
+                              minimumSize: size,
+                            ),
+                            onPressed:
+                                () => _open(context, const SignupScreen()),
+                            child: const Text('회원가입', style: label),
+                          ),
+                          const SizedBox(height: 22),
+                          const Text(
+                            '로그인을 하면 이용약관, 개인정보 처리방침, 쿠키 정책에 동의하게 됩니다.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.6,
+                              color: Color(0xFFE9D9F6),
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 50),
-
-                // 로그인 버튼
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 40),
-                  child: CustomButton(
-                    text: '로그인',
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const LoginScreen(),
-                        ),
-                      );
-                    },
-                    backgroundColor: Colors.white,
-                    textColor: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // 회원가입 버튼
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 40),
-                  child: CustomButton(
-                    text: '회원가입',
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const SignupScreen(),
-                        ),
-                      );
-                    },
-                    backgroundColor: Colors.transparent,
-                    textColor: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 40),
-
-                // 약관 동의 텍스트
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 40),
-                  child: Text(
-                    '로그인을 하면 이용약관, 개인정보 처리방침, 쿠키 정책에 동의하게 됩니다.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-          ),
+              ),
         ),
       ),
     );

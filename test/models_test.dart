@@ -1,0 +1,84 @@
+import 'package:capstone_porj/models/analysis_summary.dart';
+import 'package:capstone_porj/models/date_spot.dart';
+import 'package:capstone_porj/models/relationship.dart';
+import 'package:capstone_porj/utils/date_label.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('Relationship', () {
+    Relationship at(int step, {int my = 0, int partner = 0}) => Relationship(
+      partnerId: 2,
+      step: step,
+      count: 1,
+      myAgree: my,
+      partnerAgree: partner,
+    );
+
+    test('답할 차례일 때만 버튼이 있다', () {
+      expect(at(1).answerLabel, '사진 공개에 답하기');
+      expect(at(1, partner: 1).answerLabel, '사진 공개에 답하기');
+      expect(at(1, my: 1).answerLabel, isNull);
+      // 사진 공개에 동의한 기록(1)은 데이트 동의(2)가 아니다
+      expect(at(2, my: 1, partner: 1).answerLabel, '데이트에 답하기');
+      expect(at(2, my: 2, partner: 1).answerLabel, isNull);
+      expect(at(3, my: 2, partner: 2).answerLabel, isNull);
+    });
+
+    test('상대가 먼저 동의했는지와 기다리는 중인지를 구분한다', () {
+      expect(at(1, partner: 1).guide, '상대방이 먼저 사진 공개에 동의했어요.');
+      expect(at(2, my: 2, partner: 1).guide, contains('답을 기다리고'));
+      expect(at(2, my: 1, partner: 1).partnerAgreed, isFalse);
+    });
+  });
+
+  group('AnalysisSummary', () {
+    test('대화에 실제로 있는 문장만 인용한다', () {
+      AnalysisSummary parse(String quote) => AnalysisSummary.parse({
+        '주제탐색': {
+          'A': {'대표 발화': quote, '잘 드러난 부분': '좋음'},
+        },
+      }, conversation: 'A: 저도 한강 런닝 좋아해요.\nB: 정말요?');
+      String? quoteOf(String quote) =>
+          parse(quote).topics.single.speakers.single.quote;
+      expect(quoteOf('“저도 한강 런닝 좋아해요.”'), '저도 한강 런닝 좋아해요.');
+      expect(quoteOf('저도  한강 런닝 좋아해요'), '저도  한강 런닝 좋아해요');
+      expect(quoteOf('저는 수영을 좋아해요.'), isNull);
+      expect(quoteOf(''), isNull);
+    });
+
+    test('형식이 다른 결과도 읽을 수 있는 부분만 쓴다', () {
+      expect(AnalysisSummary.parse(null).topics, isEmpty);
+      expect(AnalysisSummary.parse('깨진 결과').topics, isEmpty);
+      final partial = AnalysisSummary.parse(
+        '{"주제탐색": {"A": {"잘 드러난 부분": "좋음"}, "B": "없음"}, "자아노출": "없음"}',
+      );
+      expect(partial.topics.single.speakers.single.good, '좋음');
+      expect(partial.topics.single.speakers.single.lacking, isEmpty);
+    });
+  });
+
+  group('DateSpot', () {
+    test('좌표가 없으면 이름과 주소로 찾는다', () {
+      const spot = DateSpot(title: '국수, 한 그릇', address: '서울 광진구');
+      expect(spot.mapUri.pathSegments, ['link', 'search', '국수  한 그릇 서울 광진구']);
+    });
+
+    test('TourAPI 오류 응답은 빈 목록으로 숨기지 않는다', () {
+      expect(
+        () => DateSpot.parse(
+          '<response><header><resultCode>22</resultCode></header></response>',
+        ),
+        throwsFormatException,
+      );
+    });
+  });
+
+  test('날짜는 올해면 월·일만, 시각은 오전·오후로 적는다', () {
+    final now = DateTime(2027, 1, 2);
+    expect(dayLabel(DateTime(2027, 1, 1), now: now), '1월 1일');
+    expect(dayLabel(DateTime(2026, 12, 31), now: now), '2026년 12월 31일');
+    expect(clockLabel(DateTime(2026, 12, 23, 0, 5)), '오전 12:05');
+    expect(clockLabel(DateTime(2026, 12, 23, 12)), '오후 12:00');
+    expect(dateTimeLabel(DateTime(2026, 1, 2, 3, 4)), '2026-01-02 03:04');
+  });
+}

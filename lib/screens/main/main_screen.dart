@@ -1,16 +1,20 @@
-import 'package:flutter/material.dart';
-import '../../constants/app_colors.dart';
-import '../../widgets/custom_button.dart';
-import '../video_call/video_call_screen.dart';
-import '../analysis/analysis_screen.dart';
-import '../prediction/prediction_screen.dart';
-import '../date_recommendation/date_recommendation_screen.dart';
-import '../chat/chat_screen.dart';
-import '../settings/settings_screen.dart';
 import 'package:capstone_porj/screens/call_history_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+
+import '../../constants/app_colors.dart';
+import '../../services/prediction_storage_service.dart';
+import '../../widgets/hearts.dart';
+import '../../widgets/soft_card.dart';
+import '../analysis/analysis_screen.dart';
+import '../chat/chat_screen.dart';
+import '../date_recommendation/date_recommendation_screen.dart';
+import '../prediction/prediction_screen.dart';
+import '../settings/settings_screen.dart';
+import '../video_call/video_call_screen.dart';
 
 class MainScreen extends StatefulWidget {
-  const MainScreen({Key? key}) : super(key: key);
+  const MainScreen({super.key});
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -19,137 +23,235 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _selectedIndex = 0;
 
-  final List<Widget> _pages = [
-    const MainHomePage(),
-    const CallHistoryScreen(),
-    const DateRecommendationScreen(),
-    const ChatScreen(),
-    const SettingsScreen(),
+  static const List<Widget> _pages = [
+    MainHomePage(),
+    CallHistoryScreen(),
+    DateRecommendationScreen(),
+    ChatScreen(),
+    SettingsScreen(),
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('다온'),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.analytics_outlined),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const AnalysisScreen()),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.psychology_outlined),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const PredictionScreen(),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
       body: _pages[_selectedIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _selectedIndex,
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: AppColors.primary,
-        unselectedItemColor: Colors.grey,
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: '홈'),
-          BottomNavigationBarItem(icon: Icon(Icons.history), label: '통화내역'),
-          BottomNavigationBarItem(icon: Icon(Icons.place), label: '데이트 장소'),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.chat_bubble_outline),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedIndex,
+        onDestinationSelected:
+            (index) => setState(() => _selectedIndex = index),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: '홈',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.schedule_rounded),
+            selectedIcon: Icon(Icons.watch_later_rounded),
+            label: '통화내역',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.location_on_outlined),
+            selectedIcon: Icon(Icons.location_on_rounded),
+            label: '데이트 장소',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.chat_bubble_outline_rounded),
+            selectedIcon: Icon(Icons.chat_bubble_rounded),
             label: '채팅',
           ),
-          BottomNavigationBarItem(icon: Icon(Icons.settings), label: '설정'),
+          NavigationDestination(
+            icon: Icon(Icons.tune_rounded),
+            label: '설정',
+          ),
         ],
-        onTap: (index) {
-          setState(() {
-            _selectedIndex = index;
-          });
-        },
       ),
     );
   }
 }
 
-class MainHomePage extends StatelessWidget {
-  const MainHomePage({Key? key}) : super(key: key);
+class MainHomePage extends StatefulWidget {
+  const MainHomePage({super.key});
+
+  @override
+  State<MainHomePage> createState() => _MainHomePageState();
+}
+
+class _MainHomePageState extends State<MainHomePage> {
+  int? _lastScore;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLastScore();
+  }
+
+  Future<void> _loadLastScore() async {
+    final predictions = await PredictionStorageService.loadPredictions();
+    final scores = predictions
+        .map((prediction) => int.tryParse('${prediction['result']}'))
+        .whereType<int>();
+    if (mounted) setState(() => _lastScore = scores.firstOrNull);
+  }
+
+  void _open(Widget screen) {
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const SizedBox(height: 20),
-          // 상단 텍스트
-          const Text(
-            '랜덤 소개팅 시작하기',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: AppColors.text,
-            ),
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            '얼굴을 가린 상태에서 대화를 시작해보세요',
-            style: TextStyle(fontSize: 14, color: AppColors.darkGrey),
-          ),
-          const SizedBox(height: 40),
-
-          // 연결 아이콘
-          Container(
-            width: 150,
-            height: 150,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const LinearGradient(
-                colors: [AppColors.primary, Color(0xFFCC84FF)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.primary.withOpacity(0.3),
-                  blurRadius: 15,
-                  spreadRadius: 5,
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
+      bottom: false,
+      child: LayoutBuilder(
+        builder:
+            (context, box) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: SvgPicture.asset(
+                          'assets/brand/daon-lockup.svg',
+                          height: 40,
+                          semanticsLabel: 'Daon',
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            '랜덤 소개팅 시작하기',
+                            textAlign: TextAlign.center,
+                            style: text.headlineSmall?.copyWith(fontSize: 26),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '얼굴을 가린 상태에서 대화를 시작해보세요',
+                            textAlign: TextAlign.center,
+                            style: text.bodySmall?.copyWith(fontSize: 15.5),
+                          ),
+                          const SizedBox(height: 26),
+                          const Center(child: _CallCircle()),
+                          const SizedBox(height: 28),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(64, 60),
+                              textStyle: text.labelLarge?.copyWith(
+                                fontSize: 18,
+                              ),
+                            ),
+                            onPressed: () => _open(const VideoCallScreen()),
+                            icon: const Icon(Icons.videocam_outlined, size: 26),
+                            label: const Text('상대방과 연결하기'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
+                      child: IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _Shortcut(
+                                icon: const Icon(
+                                  Icons.sms_rounded,
+                                  size: 44,
+                                  color: AppColors.primary,
+                                ),
+                                title: '대화 분석',
+                                caption: '통화별 분석 보기',
+                                onTap: () => _open(const AnalysisScreen()),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _Shortcut(
+                                icon: MiniHeart(
+                                  size: 46,
+                                  level: (_lastScore ?? 50) / 100,
+                                ),
+                                title: '호감도 예측',
+                                caption:
+                                    _lastScore == null
+                                        ? '아직 결과가 없어요'
+                                        : '최근 점수 $_lastScore',
+                                onTap: () => _open(const PredictionScreen()),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-            child: const Icon(Icons.video_call, size: 70, color: Colors.white),
-          ),
+      ),
+    );
+  }
+}
 
-          const SizedBox(height: 40),
+class _CallCircle extends StatelessWidget {
+  const _CallCircle();
 
-          // 연결 버튼
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: CustomButton(
-              text: '상대방과 연결하기',
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const VideoCallScreen(),
-                  ),
-                );
-              },
-              icon: Icons.videocam,
-            ),
-          ),
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 200,
+      height: 200,
+      padding: const EdgeInsets.all(23),
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        color: Color(0xFFE6D3F4),
+      ),
+      child: const DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: AppColors.primary,
+        ),
+        child: Icon(Icons.videocam_outlined, size: 80, color: Colors.white),
+      ),
+    );
+  }
+}
 
-          const SizedBox(height: 20),
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({
+    required this.icon,
+    required this.title,
+    required this.caption,
+    required this.onTap,
+  });
+
+  final Widget icon;
+  final String title;
+  final String caption;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return SoftCard(
+      padding: const EdgeInsets.all(18),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(height: 46, child: Center(widthFactor: 1, child: icon)),
+          const SizedBox(height: 10),
+          Text(title, style: text.titleMedium),
+          Text(caption, style: text.bodySmall),
         ],
       ),
     );

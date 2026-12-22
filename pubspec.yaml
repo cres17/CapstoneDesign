@@ -1,5 +1,5 @@
 name: capstone_porj
-description: "A new Flutter project."
+description: "대화로 호감도 변화를 예측하는 블라인드 소개팅 앱"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -52,6 +52,7 @@ dependencies:
   flutter_sound: ^9.28.0
   geolocator: ^14.0.0
   xml: ^6.5.0
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
@@ -106,5 +107,17 @@ flutter:
   # see https://flutter.dev/to/font-from-package
 
   assets:
-    - assets/images/ # 폴더 전체를 등록하거나
-    - assets/images/default_mask.png # 특정 파일만 등록
+    - assets/images/
+    - assets/brand/
+
+  # 두 글꼴 모두 SIL OFL 1.1 (assets/fonts의 라이선스 파일)
+  fonts:
+    - family: IBMPlexSansKR
+      fonts:
+        - asset: assets/fonts/IBMPlexSansKR-Regular.ttf
+        - asset: assets/fonts/IBMPlexSansKR-Bold.ttf
+          weight: 700
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito-Black.ttf
+          weight: 900

@@ -7,6 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:capstone_porj/services/api_auth.dart';
 
 class AuthService {
+  /// 이 기기에서 올린 내 프로필 사진의 경로
+  static const profileImagePathKey = 'profile_image_path';
+
   static Future<String?> signup(
     String username,
     String password,
@@ -41,10 +44,7 @@ class AuthService {
   }
 
   // 프로필 이미지 업로드
-  static Future<String?> uploadProfileImage(
-    String nickname,
-    File profileImage,
-  ) async {
+  static Future<String?> uploadProfileImage(File profileImage) async {
     final url = Uri.parse('${AppConfig.serverUrl}/upload-profile-image');
     var request = http.MultipartRequest('POST', url);
     // 서버는 토큰의 사용자 계정에만 사진을 저장한다
@@ -126,8 +126,8 @@ class AuthService {
     await prefs.remove('nickname');
     await prefs.remove('username');
     await prefs.remove('gender');
-    // Provider 등 상태관리도 초기화 필요시 여기에 추가
-    // 예: UserProvider.of(context, listen: false).logout();
+    // 남겨 두면 다음에 로그인한 계정의 사진으로 보인다
+    await prefs.remove(profileImagePathKey);
   }
 
   /// 가입 화면의 성별('남성'/'여성')을 예측 서버 형식('male'/'female')으로 바꾼다.
