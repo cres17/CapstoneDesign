@@ -9,6 +9,7 @@ const path = require('path');
 const fs = require('fs');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config();
+const { placeRoutes, placeDetail, placeKey } = require('./places');
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   console.error('JWT_SECRET 환경변수를 32자 이상으로 설정해야 서버를 시작할 수 있습니다.');
@@ -82,6 +83,17 @@ async function isRoomMember(roomId, userId) {
     [roomId, userId, userId]
   );
   return rows.length > 0;
+}
+
+// 메시지를 저장하고 방에 있는 사람들에게 보낸다. 장소를 공유하면 place에 장소 정보를 담는다
+async function postMessage(roomId, senderId, message, place = null) {
+  const [result] = await db.query(
+    'INSERT INTO chat_messages (room_id, sender_id, message, place) VALUES (?, ?, ?, ?)',
+    [roomId, senderId, message, place && JSON.stringify(place)]
+  );
+  io.to(`room_${roomId}`).emit('receiveMessage', {
+    id: result.insertId, roomId, senderId, message, place, created_at: new Date().toISOString(),
+  });
 }
 
 function callKey(a, b) {
@@ -416,24 +428,13 @@ io.on('connection', (socket) => {
       socket.emit('messageError', { roomId, error: '채팅방에 먼저 입장해야 합니다.' });
       return;
     }
-    // DB 저장 (실패해도 서버 프로세스가 종료되지 않도록 처리)
+    // 실패해도 서버 프로세스가 종료되지 않도록 처리한다
     try {
-      await db.query(
-        `INSERT INTO chat_messages (room_id, sender_id, message) VALUES (?, ?, ?)`,
-        [roomId, senderId, message]
-      );
+      await postMessage(roomId, senderId, message);
     } catch (err) {
       console.error('채팅 메시지 저장 오류:', err);
       socket.emit('messageError', { roomId, error: '메시지를 저장하지 못했습니다.' });
-      return;
     }
-    // 실시간 전파
-    io.to(`room_${roomId}`).emit('receiveMessage', {
-      roomId,
-      senderId,
-      message,
-      created_at: new Date().toISOString(),
-    });
   });
 
   socket.on('answer', (data) => {
@@ -678,16 +679,47 @@ app.get('/chat-messages/:roomId', requireAuth, async (req, res) => {
       return res.status(403).json({ error: '참여한 채팅방만 볼 수 있습니다.' });
     }
     const [rows] = await db.query(
-      `SELECT id, sender_id, message, created_at
+      `SELECT id, sender_id, message, place, created_at
        FROM chat_messages
        WHERE room_id = ?
-       ORDER BY created_at ASC`,
+       ORDER BY created_at ASC, id ASC`,
       [roomId]
     );
     res.json({ messages: rows });
   } catch (err) {
     console.error('채팅 메시지 목록 오류:', err);
     res.status(500).json({ error: '서버 오류' });
+  }
+});
+
+// 채팅방에 장소 공유. 앱이 보낸 글과 사진을 믿지 않도록 번호만 받고 내용은 서버가 채운다
+app.post('/chat-rooms/:roomId/places', requireAuth, async (req, res) => {
+  const roomId = parseInt(req.params.roomId, 10);
+  const key = placeKey(req.body?.id, req.body?.type);
+  const message = req.body?.message ?? '';
+  if (!roomId || !key || typeof message !== 'string' || message.length > 2000) {
+    return res.status(400).json({ error: '공유할 장소가 올바르지 않습니다.' });
+  }
+  try {
+    if (!(await isRoomMember(roomId, req.user.id))) {
+      return res.status(403).json({ error: '참여한 채팅방에만 공유할 수 있습니다.' });
+    }
+    let detail = null;
+    try {
+      detail = await placeDetail(key.id, key.type);
+    } catch (err) {
+      console.error('공유할 장소를 읽지 못함:', err.message);
+    }
+    if (!detail) return res.status(502).json({ error: '장소 정보를 확인하지 못했어요. 잠시 후 다시 시도해주세요.' });
+    const { id, type, title, address, latitude, longitude, images } = detail;
+    // 장소 카드를 모르는 예전 앱에서도 무엇을 보냈는지 알 수 있게 글을 함께 둔다
+    await postMessage(roomId, req.user.id, `장소를 공유했어요: ${title}`,
+      { id, type, title, address, latitude, longitude, image: images[0] ?? null });
+    if (message.trim()) await postMessage(roomId, req.user.id, message.trim());
+    return res.status(201).json({ success: true });
+  } catch (err) {
+    console.error('장소 공유 오류:', err);
+    return res.status(500).json({ error: '서버 오류' });
   }
 });
 
@@ -999,30 +1031,17 @@ app.post('/api/predict', aiLimiter, requireAuth, async (req, res) => {
   }
 });
 
-// 위치 기반 데이트 장소(TourAPI locationBasedList1). 서비스 키는 서버에만 둔다. 응답은 TourAPI XML 그대로
-app.get('/api/date-spots', aiLimiter, requireAuth, async (req, res) => {
-  const key = process.env.TOUR_API_KEY;
-  if (!key) return res.status(503).json({ error: '장소 추천 설정이 없습니다.' });
-  const lat = Number(req.query.lat);
-  const lng = Number(req.query.lng);
-  const rows = Math.min(Math.max(parseInt(req.query.rows, 10) || 10, 1), 30);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-    return res.status(400).json({ error: '위치가 올바르지 않습니다.' });
-  }
-  const url = new URL('https://apis.data.go.kr/B551011/KorService1/locationBasedList1');
-  url.search = new URLSearchParams({
-    MobileOS: 'AND', MobileApp: 'daon', mapX: String(lng), mapY: String(lat), radius: '5000',
-    contentTypeId: '39', serviceKey: key, _type: 'xml', numOfRows: String(rows),
-  }).toString();
-  try {
-    const upstream = await fetch(url, { signal: AbortSignal.timeout(15000) });
-    const text = await upstream.text();
-    return res.status(upstream.ok ? 200 : 502).type('application/xml').send(text);
-  } catch (err) {
-    console.error('장소 추천 중계 오류:', err);
-    return res.status(502).json({ error: '장소 추천 요청에 실패했습니다.' });
-  }
-});
+// 데이트 장소 목록과 상세
+app.use(placeRoutes({
+  requireAuth,
+  limiter: rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 300,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' },
+  }),
+}));
 
 // multer 제한 초과 등 업로드 오류를 JSON으로 돌려준다
 app.use((err, req, res, next) => {
@@ -1037,6 +1056,7 @@ app.use((err, req, res, next) => {
 async function checkSchema() {
   const needed = [
     ['profile_photos', 'file', '001-profile-photos.sql'],
+    ['chat_messages', 'place', '002-chat-places.sql'],
   ];
   const [columns] = await db.query(
     'SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = DATABASE()');

@@ -50,6 +50,9 @@ const protectedRoutes = () => [
   ['POST', '/call-partner/step'],
   ['POST', '/api/call-history'],
   ['POST', '/upload-profile-image'],
+  ['GET', '/api/date-spots?lat=37.5&lng=127'],
+  ['GET', '/api/date-spots/1?type=39'],
+  ['POST', `/chat-rooms/${roomAB}/places`],
 ];
 
 test('토큰이 없으면 보호된 API는 401', async () => {

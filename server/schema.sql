@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   room_id INT NOT NULL,
   sender_id INT NOT NULL,
   message TEXT NOT NULL,
+  place JSON NULL,                        -- 공유한 장소 { id, type, title, address, latitude, longitude, image }
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_room_created (room_id, created_at),
   FOREIGN KEY (room_id) REFERENCES chat_rooms(id) ON DELETE CASCADE,

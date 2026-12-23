@@ -44,7 +44,7 @@ function tokenFor(id, secret = JWT_SECRET, options = {}) {
 }
 
 // server.js를 띄우고 listen 로그가 나올 때까지 기다린다
-async function startServer(port) {
+async function startServer(port, env = {}) {
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     cwd: path.join(__dirname, '..'),
     env: {
@@ -62,6 +62,7 @@ async function startServer(port) {
       CLOVA_SPEECH_URL: '',
       TOUR_API_KEY: '',
       MODEL_SERVER_URL: 'http://127.0.0.1:9/analyze',
+      ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
