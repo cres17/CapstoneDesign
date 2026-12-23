@@ -8,9 +8,7 @@ import 'soft_motion.dart';
 import 'soft_shapes.dart';
 
 /// 홈의 통화 그림. 가운데를 누르거나 [CoupleStageState.start]를 부르면
-/// 리본으로 이어진 두 사람이 걸어와 만난 뒤 [onCall]을 부른다.
-///
-/// 리본 근처를 손가락으로 건드리면 그쪽으로 휜다.
+/// 두 사람이 걸어와 만난 뒤 [onCall]을 부른다. 사람을 누르면 폴짝 뛴다.
 class CoupleStage extends StatefulWidget {
   const CoupleStage({super.key, required this.onCall});
 
@@ -43,6 +41,12 @@ class CoupleStageState extends State<CoupleStage> {
     // 통화 화면이 덮은 뒤에 처음 자리로 돌려놓는다
     await Future<void>.delayed(const Duration(milliseconds: 500));
     _walking = null;
+  }
+
+  void _jump(Offset position) {
+    if (_walking != null || MediaQuery.disableAnimationsOf(context)) return;
+    HapticFeedback.selectionClick();
+    _scene.jump(isMe: position.dx < context.size!.width / 2);
   }
 
   void _tick(double dt) {
@@ -100,31 +104,28 @@ class CoupleStageState extends State<CoupleStage> {
   Widget build(BuildContext context) {
     // 아래 '상대방과 연결하기' 버튼과 같은 동작이라 화면 낭독기에는 버튼만 알린다
     return ExcludeSemantics(
-      child: Listener(
-        onPointerDown: (event) => _scene.touch(event.localPosition),
-        onPointerMove: (event) => _scene.touch(event.localPosition),
-        onPointerUp: (_) => _scene.release(),
-        onPointerCancel: (_) => _scene.release(),
-        child: SizedBox(
-          height: CoupleStage.height,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Positioned.fill(
+      child: SizedBox(
+        height: CoupleStage.height,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                onTapDown: (details) => _jump(details.localPosition),
                 child: _CoupleHero(
                   child: SoftCanvas(onPaint: _paint, onTick: _tick),
                 ),
               ),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => _press.target = 1,
-                onTapUp: (_) => _press.target = 0,
-                onTapCancel: () => _press.target = 0,
-                onTap: start,
-                child: const SizedBox.square(dimension: 112),
-              ),
-            ],
-          ),
+            ),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (_) => _press.target = 1,
+              onTapUp: (_) => _press.target = 0,
+              onTapCancel: () => _press.target = 0,
+              onTap: start,
+              child: const SizedBox.square(dimension: 112),
+            ),
+          ],
         ),
       ),
     );
@@ -144,7 +145,7 @@ class CoupleWaiting extends StatefulWidget {
 }
 
 class _CoupleWaitingState extends State<CoupleWaiting> {
-  final _scene = _CoupleScene(near: true);
+  final _scene = _CoupleScene();
 
   void _paint(Canvas canvas, Size size, double t) {
     final middle = _CoupleScene.middleOf(size);
@@ -215,88 +216,41 @@ class _CoupleHero extends StatelessWidget {
       Hero(tag: 'couple', transitionOnUserGestures: true, child: child);
 }
 
-/// 리본으로 이어진 두 사람의 자리와 움직임. 홈과 통화 대기 화면이 같은 자리에 그린다.
+/// 두 사람의 자리와 움직임. 홈과 통화 대기 화면이 같은 자리에 그린다.
 class _CoupleScene {
-  _CoupleScene({bool near = false})
-    : _sag = Spring(near ? _mostSag : 0, stiffness: 70, damping: 6);
-
   /// 다 모였을 때 통화 버튼이 떠오르는 높이
   static const buttonLift = 88.0;
-  static const _mostSag = 24.0;
 
   /// 화면 가장자리와 가운데에서 사람까지의 거리
   static const _edge = 48.0;
   static const _near = 49.0;
 
-  final Spring _sag;
-  final _bend = Spring(0, stiffness: 120, damping: 7);
-  double _touchX = 0;
+  final _myJump = Spring(0, stiffness: 210, damping: 9);
+  final _partnerJump = Spring(0, stiffness: 210, damping: 9);
 
   static double scaleOf(Size size) => (size.width / 342).clamp(0.78, 1.0);
   static Offset middleOf(Size size) =>
       Offset(size.width / 2, size.height / 2 - 4);
 
-  void touch(Offset position) {
-    _touchX = position.dx;
-    _bend.target = ((position.dy - CoupleStage.height / 2) * 1.1).clamp(
-      -46.0,
-      46.0,
-    );
-  }
-
-  void release() => _bend.target = 0;
+  void jump({required bool isMe}) =>
+      (isMe ? _myJump : _partnerJump).velocity += 13;
 
   void step(double dt) {
-    _sag.step(dt);
-    _bend.step(dt);
+    _myJump.step(dt);
+    _partnerJump.step(dt);
   }
 
   void paint(Canvas canvas, Size size, double t, double seconds) {
     final scale = scaleOf(size);
-    final middle = middleOf(size);
-    final w = size.width;
-    final me = Walk.at(seconds);
-    // 상대가 한 박자 늦게 따라 움직인다
-    final partner = Walk.at(seconds - 0.09);
     final start = _edge * scale;
-    final distance = w / 2 - start - _near * scale;
-    final myX = start + me.progress * distance;
-    final partnerX = w - start - partner.progress * distance;
-
-    // 리본 길이는 그대로라 두 사람이 가까워질수록 아래로 늘어진다
-    final left = myX + 20 * scale + me.lean * 70;
-    final right = partnerX - 20 * scale - partner.lean * 70;
-    final full = w - 2 * start - 40 * scale;
-    final now = right - left;
-    final stretch = (now / full).clamp(0.0, 1.1);
-    _sag.target = math.min(
-      _mostSag * scale,
-      math.sqrt(math.max(0, full * full - now * now)) * 0.13,
-    );
-    double ribbon(double x) {
-      final u = ((x - left) / now).clamp(0.0, 1.0);
-      return middle.dy -
-          1 -
-          (me.hop * (1 - u) + partner.hop * u) +
-          13 *
-              stretch *
-              math.sin((x - 66) / (w - 132) * math.pi * 2.1 + t * 1.3) +
-          _sag.value * math.sin(math.pi * u) +
-          _bend.value * math.exp(-math.pow((x - _touchX) / 62, 2));
-    }
-
-    paintRibbon(
-      canvas,
-      from: left,
-      to: right,
-      height: ribbon,
-      t: t,
-      width: (14 + 6 * stretch) * scale,
-    );
-    final ground = middle.dy + 72 * scale;
+    final distance = size.width / 2 - start - _near * scale;
+    final ground = middleOf(size).dy + 72 * scale;
+    final me = Walk.at(seconds).jumping(_myJump);
+    // 상대가 한 박자 늦게 따라 움직인다
+    final partner = Walk.at(seconds - 0.09).jumping(_partnerJump);
     paintWalker(
       canvas,
-      Offset(myX, ground),
+      Offset(start + me.progress * distance, ground),
       scale,
       me,
       isMe: true,
@@ -304,7 +258,7 @@ class _CoupleScene {
     );
     paintWalker(
       canvas,
-      Offset(partnerX, ground),
+      Offset(size.width - start - partner.progress * distance, ground),
       scale,
       partner,
       isMe: false,

@@ -9,11 +9,14 @@ import 'soft_shapes.dart';
 
 /// 두 사람 사이의 구불구불한 길과 가운데 핀. 핀은 누르면 튀어 오른다.
 ///
-/// [searching]이면 두 사람이 길을 따라 가운데로 걸어온다.
+/// [searching]이면 두 사람이 길을 따라 걸어와 핀 안으로 쏙 들어간다.
 class MiddlePointStage extends StatefulWidget {
   const MiddlePointStage({super.key, required this.searching});
 
   static const height = 270.0;
+
+  /// 두 사람이 핀 안에 자리 잡을 때까지
+  static const arrival = Duration(milliseconds: 2000);
 
   final bool searching;
 
@@ -22,7 +25,12 @@ class MiddlePointStage extends StatefulWidget {
 }
 
 class _MiddlePointStageState extends State<MiddlePointStage> {
+  /// 나와 상대가 핀으로 뛰어드는 때(초)와 걸리는 시간
+  static const _leap = [0.98, 1.2];
+  static const _leapTime = 0.4;
+
   final _pin = Spring(0, stiffness: 190, damping: 9);
+  final _gulp = Spring(0, stiffness: 240, damping: 10);
 
   /// 걷기 시작한 뒤 지난 시간. 찾는 중이 아니면 null
   double? _walking;
@@ -52,10 +60,16 @@ class _MiddlePointStageState extends State<MiddlePointStage> {
     final before = _walking;
     if (before != null) {
       final now = _walking = before + dt;
-      // 두 사람이 도착하면 핀이 튀어 오른다
-      if (before < 0.82 && now >= 0.82) _pin.velocity += 15;
+      // 한 사람씩 들어올 때마다 핀이 꿀꺽하고, 다 들어오면 튀어 오른다
+      for (final leap in _leap) {
+        final inside = leap + _leapTime;
+        if (before >= inside || now < inside) continue;
+        _gulp.velocity += 11;
+        if (leap == _leap.last) _pin.velocity += 10;
+      }
     }
     _pin.step(dt);
+    _gulp.step(dt);
   }
 
   void _jump() {
@@ -101,23 +115,65 @@ class _MiddlePointStageState extends State<MiddlePointStage> {
     }
 
     final seconds = _still && widget.searching ? Walk.together : _walking ?? 0;
-    for (final isMe in const [true, false]) {
-      final walk = Walk.at(isMe ? seconds : seconds - 0.09);
-      final moved = walk.progress * (w / 2 - edge - 18);
+    final lift = _pin.value * 46 + (math.sin(t * 1.6) * 5).abs();
+    final squash =
+        (_pin.velocity * 0.012).clamp(-0.25, 0.25) - _gulp.value * 0.16;
+    final foot = Offset(w / 2, road(w / 2));
+    _paintPin(canvas, foot, lift, squash, t, seconds);
+
+    final hole = foot - Offset(0, lift + 63);
+    for (final (index, isMe) in const [true, false].indexed) {
+      final leap = ((seconds - _leap[index]) / _leapTime).clamp(0.0, 1.0);
+      if (leap >= 1) continue;
+      final walk = Walk.at(seconds * 1.12 - index * 0.09);
+      final moved = walk.progress * (w / 2 - edge - 38);
       final x = isMe ? edge - 8 + moved : w - edge + 8 - moved;
+      final ground = Offset(x, road(x.clamp(edge, w - edge)) + 15);
+      if (leap <= 0) {
+        paintWalker(
+          canvas,
+          ground,
+          0.76,
+          walk,
+          isMe: isMe,
+          bob: math.sin(t * 1.4 + index) * 1.6,
+        );
+        continue;
+      }
+      // 몸 가운데가 핀 구멍으로 빨려 들어가듯 작아지며 뛰어든다
+      final eased = Curves.easeInOut.transform(leap);
+      final arc = math.sin(math.pi * leap);
+      final scale = 0.76 * (1 - 0.74 * eased);
+      final center =
+          Offset.lerp(ground - const Offset(0, 46), hole, eased)! -
+          Offset(0, 20 * arc);
       paintWalker(
         canvas,
-        Offset(x, road(x.clamp(edge, w - edge)) + 15),
-        0.76,
-        walk,
+        center + Offset(0, 60 * scale),
+        scale,
+        Walk.leaping(arc),
         isMe: isMe,
-        bob: math.sin(t * 1.4 + (isMe ? 0 : 1)) * 1.6,
       );
     }
+  }
 
-    final lift = _pin.value * 46 + (math.sin(t * 1.6) * 5).abs();
-    final squash = (_pin.velocity * 0.012).clamp(-0.25, 0.25);
-    final foot = Offset(w / 2, road(w / 2));
+  static Path _hole(double t, double radius) => blobPath(
+    const Offset(0, -48),
+    radius,
+    radius - 0.5,
+    t,
+    wobble: 0.05,
+    seed: 2,
+  );
+
+  static void _paintPin(
+    Canvas canvas,
+    Offset foot,
+    double lift,
+    double squash,
+    double t,
+    double seconds,
+  ) {
     canvas
       ..drawOval(
         Rect.fromCenter(
@@ -139,32 +195,66 @@ class _MiddlePointStageState extends State<MiddlePointStage> {
           ..close(),
         Paint()..color = AppColors.pink,
       )
-      ..drawPath(
-        blobPath(const Offset(0, -48), 18.5, 18, t, wobble: 0.05, seed: 2),
-        Paint()..color = Colors.white,
-      )
-      // 포크와 나이프
-      ..drawPath(
-        Path()
-          ..moveTo(-9, -57)
-          ..lineTo(-9, -52)
-          ..quadraticBezierTo(-9, -48, -5.5, -48)
-          ..quadraticBezierTo(-2, -48, -2, -52)
-          ..lineTo(-2, -57)
-          ..moveTo(-5.5, -57)
-          ..lineTo(-5.5, -38)
-          ..moveTo(6.5, -38)
-          ..lineTo(6.5, -57)
-          ..quadraticBezierTo(2, -54, 2.5, -46)
-          ..lineTo(6.5, -46),
+      ..drawPath(_hole(t, 20), Paint()..color = Colors.white);
+
+    // 핀 안에 들어온 사람은 아래에서 고개를 내민다
+    canvas
+      ..save()
+      ..clipPath(_hole(t, 20));
+    for (final (index, isMe) in const [true, false].indexed) {
+      final since = seconds - _leap[index] - _leapTime;
+      if (since < 0) continue;
+      final rise = Curves.easeOutBack.transform((since / 0.24).clamp(0.0, 1.0));
+      paintPerson(
+        canvas,
+        Offset(isMe ? -8.5 : 8.5, -62 + 22 * (1 - rise)),
+        0.3,
+        isMe: isMe,
+        facesRight: isMe,
+        bob: math.sin(t * 3 + index) * 1.5,
+      );
+    }
+    canvas.restore();
+    if (seconds >= _leap.first + _leapTime) {
+      // 상대의 옷이 핀과 같은 분홍이라 흰 테를 둘러 나눈다
+      canvas.drawPath(
+        _hole(t, 19),
         Paint()
-          ..color = AppColors.pink
+          ..color = Colors.white
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.7
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      )
-      ..restore();
+          ..strokeWidth = 3.2,
+      );
+    }
+
+    // 뛰어드는 동안 포크와 나이프는 자리를 비켜 준다
+    final icon =
+        1 - ((seconds - _leap.first) / _leapTime * 1.6).clamp(0.0, 1.0);
+    if (icon > 0) {
+      canvas
+        ..translate(0, -48)
+        ..scale(icon)
+        ..drawPath(
+          Path()
+            ..moveTo(-9, -9)
+            ..lineTo(-9, -4)
+            ..quadraticBezierTo(-9, 0, -5.5, 0)
+            ..quadraticBezierTo(-2, 0, -2, -4)
+            ..lineTo(-2, -9)
+            ..moveTo(-5.5, -9)
+            ..lineTo(-5.5, 10)
+            ..moveTo(6.5, 10)
+            ..lineTo(6.5, -9)
+            ..quadraticBezierTo(2, -6, 2.5, 2)
+            ..lineTo(6.5, 2),
+          Paint()
+            ..color = AppColors.pink
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.7
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round,
+        );
+    }
+    canvas.restore();
   }
 
   @override

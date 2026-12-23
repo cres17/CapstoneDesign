@@ -14,6 +14,7 @@ import 'package:capstone_porj/screens/prediction/prediction_screen.dart';
 import 'package:capstone_porj/screens/settings/settings_screen.dart';
 import 'package:capstone_porj/screens/splash/splash_screen.dart';
 import 'package:capstone_porj/widgets/soft/couple_stage.dart';
+import 'package:capstone_porj/widgets/soft/middle_point_stage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -169,6 +170,30 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // 두 사람이 길을 걸어와 핀 안으로 들어가는 장면
+  testWidgets('arriving', skip: !enabled, (tester) async {
+    tester.view.physicalSize = const Size(700, 640);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(
+        const Center(child: MiddlePointStage(searching: true)),
+        tab: true,
+        animate: true,
+      ),
+    );
+    for (var frame = 0; frame <= 126; frame++) {
+      if (frame % 14 == 0) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('shots/15-arriving-${frame ~/ 14}.png'),
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     await tester.pumpWidget(const SizedBox());
   });
 }

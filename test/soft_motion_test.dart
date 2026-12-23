@@ -49,6 +49,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('사람을 누르면 뛰기만 하고 통화를 시작하지 않는다', (tester) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      app(
+        Center(child: CoupleStage(onCall: () => calls++)),
+        tab: true,
+        animate: true,
+      ),
+    );
+    final stage = tester.getRect(find.byType(CoupleStage));
+    await tester.tapAt(stage.centerLeft + const Offset(50, 0));
+    await tester.tapAt(stage.centerRight - const Offset(50, 0));
+    for (var time = 0; time < 2000; time += 16) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(calls, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('애니메이션을 줄이도록 설정하면 기다리지 않고 멈춘 그림만 그린다', (tester) async {
     var calls = 0;
     await tester.pumpWidget(
@@ -90,7 +109,7 @@ void main() {
     await tester.tap(find.byType(MiddlePointStage));
     await play(400);
     await tester.pumpWidget(screen(score: 0, searching: true));
-    await play(1600);
+    await play(MiddlePointStage.arrival.inMilliseconds + 400);
     await tester.pumpWidget(screen(score: 100, searching: false));
     await play(1600);
   });

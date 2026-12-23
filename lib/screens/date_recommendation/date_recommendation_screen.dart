@@ -9,7 +9,6 @@ import '../../widgets/partner_avatar.dart';
 import '../../widgets/soft/middle_point_stage.dart';
 import '../../widgets/soft/soft_motion.dart';
 import '../../widgets/soft/soft_panel.dart';
-import '../../widgets/soft/soft_shapes.dart';
 import '../../widgets/soft_card.dart';
 import '../../widgets/state_message.dart';
 import '../../widgets/tag.dart';
@@ -77,7 +76,7 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
     final met =
         MediaQuery.disableAnimationsOf(context)
             ? Future<void>.value()
-            : Future<void>.delayed(Walk.duration);
+            : Future<void>.delayed(MiddlePointStage.arrival);
     setState(() {
       _loading = true;
       _error = null;
@@ -101,7 +100,7 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
         (mine.latitude + latitude) / 2,
         (mine.longitude + longitude) / 2,
       );
-      // 금방 찾았어도 두 사람이 만나는 장면은 끝까지 보여 준다
+      // 금방 찾았어도 두 사람이 장소로 들어가는 장면은 끝까지 보여 준다
       await met;
       if (!mounted) return;
       setState(() {

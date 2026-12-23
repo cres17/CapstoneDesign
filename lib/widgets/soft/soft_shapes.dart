@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../constants/app_colors.dart';
+import 'soft_motion.dart';
 
 const _turn = math.pi * 2;
 
@@ -70,72 +71,6 @@ Path wavePanelPath(
   return path..close();
 }
 
-/// 두 사람을 잇는 눈가리개 리본. 두께가 꼬이듯 변하고, 뒤집힌 면은 어둡다.
-void paintRibbon(
-  Canvas canvas, {
-  required double from,
-  required double to,
-  required double Function(double x) height,
-  required double t,
-  required double width,
-}) {
-  if (to - from < 6) return;
-  const n = 36;
-  // 곡선에 수직인 방향으로 두께를 준다
-  final points = [
-    for (var i = 0; i <= n; i++)
-      () {
-        final x = from + (to - from) * i / n;
-        final slope = height(x + 0.5) - height(x - 0.5);
-        final twist =
-            width *
-            (0.32 +
-                0.78 *
-                    math.cos(
-                      (i / n - 0.5) * _turn * 0.8 - math.sin(t * 0.5) * 0.9,
-                    ));
-        final half = math.max(3.6, twist.abs()) / 2;
-        final length = math.sqrt(1 + slope * slope);
-        return (
-          at: Offset(x, height(x)),
-          edge: Offset(-slope, 1) * (half / length),
-          twist: twist,
-        );
-      }(),
-  ];
-  bool isFront(int i) => points[i].twist + points[i + 1].twist > 0;
-  for (final front in const [false, true]) {
-    final color = front ? Colors.white : const Color(0xFFB98ADB);
-    var i = 0;
-    while (i < n) {
-      if (isFront(i) != front) {
-        i++;
-        continue;
-      }
-      // 같은 면이 이어지는 만큼을 한 도형으로 그린다
-      final start = i;
-      while (i < n && isFront(i) == front) {
-        i++;
-      }
-      final path =
-          Path()..addPolygon([
-            for (var k = start; k <= i; k++) points[k].at - points[k].edge,
-            for (var k = i; k >= start; k--) points[k].at + points[k].edge,
-          ], true);
-      canvas
-        ..drawPath(path, Paint()..color = color)
-        // 앞뒤 면의 이음매가 벌어져 보이지 않게 한다
-        ..drawPath(
-          path,
-          Paint()
-            ..color = color
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.8,
-        );
-    }
-  }
-}
-
 /// 서로에게 다가가는 걸음. 살짝 물러섰다가 종종걸음으로 다가가 멈추고 서로 기댄다.
 class Walk {
   const Walk._(this.progress, this.hop, this.lean, this.squash);
@@ -163,6 +98,10 @@ class Walk {
     );
   }
 
+  /// 공중에 떠서 앞으로 몸을 기울인 자세. [height]는 0~1.
+  factory Walk.leaping(double height) =>
+      Walk._(1, 0, 0.055 + 0.26 * height, -0.1 * height);
+
   /// 걸음이 끝나고 자세가 가라앉을 때까지
   static const duration = Duration(milliseconds: 1300);
 
@@ -176,6 +115,14 @@ class Walk {
   /// 가는 쪽으로 기운 각도(라디안)
   final double lean;
   final double squash;
+
+  /// 걷는 자세에 폴짝 뛰는 움직임을 더한다.
+  Walk jumping(Spring jump) => Walk._(
+    progress,
+    hop + math.max(0, jump.value) * 40,
+    lean,
+    squash + (-jump.velocity * 0.012).clamp(-0.12, 0.12),
+  );
 }
 
 /// 발밑이 [foot]에 놓인 사람. [walk]에 따라 뛰고 기울고 눌린다.
