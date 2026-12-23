@@ -224,7 +224,7 @@ class _CurrentResult extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          dateTimeLabel(DateTime.tryParse('${record['date']}')),
+          momentLabel(DateTime.tryParse('${record['date']}')),
           style: text.bodySmall,
         ),
         const SizedBox(height: 26),
@@ -236,7 +236,7 @@ class _CurrentResult extends StatelessWidget {
               if (score > HeartGauge.baseline) ...const [
                 Positioned(
                   top: -14,
-                  right: 10,
+                  right: 26,
                   child: MiniHeart(
                     size: 26,
                     color: AppColors.pinkSoft,
@@ -244,8 +244,17 @@ class _CurrentResult extends StatelessWidget {
                   ),
                 ),
                 Positioned(
-                  top: 0,
-                  left: 14,
+                  top: 22,
+                  right: 4,
+                  child: MiniHeart(
+                    size: 15,
+                    color: Color(0xFFFFC1D4),
+                    angle: -0.12,
+                  ),
+                ),
+                Positioned(
+                  top: -8,
+                  left: 32,
                   child: MiniHeart(
                     size: 17,
                     color: Color(0xFFFFC1D4),

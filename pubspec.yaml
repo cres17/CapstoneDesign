@@ -109,6 +109,7 @@ flutter:
   assets:
     - assets/images/
     - assets/brand/
+    - assets/icons/
 
   # 두 글꼴 모두 SIL OFL 1.1 (assets/fonts의 라이선스 파일)
   fonts:

@@ -1,5 +1,11 @@
 class ChatRoom {
-  const ChatRoom({required this.id, required this.partnerId, this.createdAt});
+  const ChatRoom({
+    required this.id,
+    required this.partnerId,
+    this.createdAt,
+    this.lastMessage,
+    this.lastMessageAt,
+  });
 
   factory ChatRoom.fromJson(Map<String, dynamic> json, int myUserId) =>
       ChatRoom(
@@ -8,11 +14,17 @@ class ChatRoom {
             (json['user1_id'] == myUserId ? json['user2_id'] : json['user1_id'])
                 as int,
         createdAt: DateTime.tryParse('${json['created_at']}'),
+        lastMessage: json['last_message'] as String?,
+        lastMessageAt: DateTime.tryParse('${json['last_message_at']}'),
       );
 
   final int id;
   final int partnerId;
   final DateTime? createdAt;
+
+  /// 가장 최근 메시지. 아직 주고받은 메시지가 없으면 null
+  final String? lastMessage;
+  final DateTime? lastMessageAt;
 }
 
 class ChatMessage {

@@ -114,6 +114,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('통화 2회'), findsOneWidget);
+      expect(find.bySemanticsLabel('3단계 중 1단계, 통화'), findsOneWidget);
       expect(find.byType(FilledButton), findsOneWidget);
 
       await tester.tap(find.text('사진 공개에 답하기'));
@@ -287,6 +288,8 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('대화를 글로 옮기지 못했어요.'), findsOneWidget);
+    // 목록에서 어떤 대화였는지 실제 발화로 알아볼 수 있다
+    expect(find.text('“저도 한강 런닝 좋아해요.”'), findsOneWidget);
     await tester.tap(find.text('자세히 보기'));
     await tester.pumpAndSettle();
     expect(find.text('나'), findsOneWidget);
@@ -316,6 +319,16 @@ void main() {
     expect(gauge().score, 38);
     expect(find.text('초여름님과의 대화,\n호감이 내려갔어요'), findsOneWidget);
     expect(find.text('하락'), findsOneWidget);
+  });
+
+  testWidgets('채팅 목록은 마지막 메시지를 보여 준다', (tester) async {
+    await tester.pumpWidget(
+      app(ChatScreen(api: fakeApi(), loadNicknames: loadNicknames), tab: true),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('노을'), findsOneWidget);
+    expect(find.text('성수 쪽 어떠세요?'), findsOneWidget);
+    expect(find.text('대화를 시작해보세요'), findsOneWidget);
   });
 
   testWidgets('이어 보낸 메시지는 묶고 날짜가 바뀌면 나눈다', (tester) async {

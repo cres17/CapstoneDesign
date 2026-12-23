@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../constants/app_colors.dart';
 import '../../models/analysis_summary.dart';
+import '../../widgets/partner_avatar.dart';
 import '../../widgets/soft_card.dart';
+import '../../widgets/speech_bubble.dart';
 import '../../widgets/state_message.dart';
 
 class AnalysisDetailScreen extends StatefulWidget {
@@ -200,11 +202,7 @@ class SpeakerReviewCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final color = isMe ? AppColors.primary : AppColors.rose;
     final header = [
-      CircleAvatar(
-        radius: 18,
-        backgroundColor: color,
-        child: const Icon(Icons.person_rounded, color: Colors.white, size: 22),
-      ),
+      PersonBadge(size: 34, color: color),
       const SizedBox(width: 9),
       Text(
         isMe ? '나' : '상대',
@@ -218,8 +216,6 @@ class SpeakerReviewCard extends StatelessWidget {
         ),
       ),
     ];
-    const round = Radius.circular(20);
-    const corner = Radius.circular(6);
     return SoftCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -233,28 +229,7 @@ class SpeakerReviewCard extends StatelessWidget {
             const SizedBox(height: 12),
             Align(
               alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 290),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: isMe ? AppColors.primary : AppColors.bubble,
-                  borderRadius: BorderRadius.only(
-                    topLeft: isMe ? round : corner,
-                    topRight: isMe ? corner : round,
-                    bottomLeft: round,
-                    bottomRight: round,
-                  ),
-                ),
-                child: Text(
-                  '“${review.quote}”',
-                  style: text.bodyLarge?.copyWith(
-                    color: isMe ? Colors.white : AppColors.ink,
-                  ),
-                ),
-              ),
+              child: SpeechBubble('“${review.quote}”', isMine: isMe),
             ),
           ],
           for (final (label, body) in [
@@ -263,7 +238,10 @@ class SpeakerReviewCard extends StatelessWidget {
           ])
             if (body.isNotEmpty) ...[
               const SizedBox(height: 14),
-              Text(label, style: text.titleSmall?.copyWith(color: color, fontSize: 14)),
+              Text(
+                label,
+                style: text.titleSmall?.copyWith(color: color, fontSize: 14.5),
+              ),
               const SizedBox(height: 2),
               Text(body, style: text.bodyLarge),
             ],

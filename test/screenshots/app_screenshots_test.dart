@@ -74,6 +74,8 @@ void main() {
           ),
           tab: true,
         ),
+    '09-date-start':
+        () => app(DateRecommendationScreen(api: fakeApi()), tab: true),
     '10-chat-list':
         () => app(
           ChatScreen(api: fakeApi(), loadNicknames: loadNicknames),
@@ -82,10 +84,8 @@ void main() {
     '11-chat':
         () => app(
           Scaffold(
-            appBar: AppBar(
-              backgroundColor: Colors.white,
-              title: const Text('노을'),
-            ),
+            backgroundColor: Colors.white,
+            appBar: const ChatAppBar(nickname: '노을', partnerId: 4),
             body: ChatMessageList(
               myUserId: 1,
               partnerId: 4,

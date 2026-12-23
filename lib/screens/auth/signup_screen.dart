@@ -326,7 +326,11 @@ class _PhotoPicker extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: Colors.white,
               ),
-              child: ProfileAvatar(file: photo, size: 96),
+              child: ProfileAvatar(
+                file: photo,
+                size: 96,
+                color: const Color(0xFFC9A9E4),
+              ),
             ),
             Positioned(
               right: 0,

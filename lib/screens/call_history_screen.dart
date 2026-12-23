@@ -6,9 +6,9 @@ import '../services/daon_api.dart';
 import '../services/nickname_service.dart';
 import '../widgets/busy_button.dart';
 import '../widgets/partner_avatar.dart';
+import '../widgets/relationship_steps.dart';
 import '../widgets/soft_card.dart';
 import '../widgets/state_message.dart';
-import '../widgets/tag.dart';
 
 typedef NicknameLoader =
     Future<Map<String, String>> Function(Iterable<String> userIds);
@@ -195,24 +195,10 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              switch (partner.step) {
-                1 => Tag(partner.stepName),
-                2 => Tag(
-                  partner.stepName,
-                  color: AppColors.rose,
-                  background: AppColors.bubble,
-                  bold: true,
-                ),
-                _ => Tag(
-                  partner.stepName,
-                  color: Colors.white,
-                  background: AppColors.primary,
-                  bold: true,
-                ),
-              },
             ],
           ),
+          const SizedBox(height: 16),
+          RelationshipSteps(step: partner.step),
           const SizedBox(height: 14),
           Text(partner.guide, style: text.bodyMedium),
           if (answer != null) ...[

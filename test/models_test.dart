@@ -79,6 +79,12 @@ void main() {
     expect(dayLabel(DateTime(2026, 12, 31), now: now), '2026년 12월 31일');
     expect(clockLabel(DateTime(2026, 12, 23, 0, 5)), '오전 12:05');
     expect(clockLabel(DateTime(2026, 12, 23, 12)), '오후 12:00');
-    expect(dateTimeLabel(DateTime(2026, 1, 2, 3, 4)), '2026-01-02 03:04');
+    expect(
+      momentLabel(DateTime(2027, 1, 1, 21, 4), now: now),
+      '1월 1일 오후 9:04',
+    );
+    expect(momentLabel(null), '');
+    expect(recentLabel(DateTime(2027, 1, 2, 9), now: now), '오전 9:00');
+    expect(recentLabel(DateTime(2027, 1, 1, 9), now: now), '1월 1일');
   });
 }

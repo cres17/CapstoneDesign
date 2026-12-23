@@ -11,7 +11,9 @@ import '../../services/nickname_service.dart';
 import '../../utils/date_label.dart';
 import '../../widgets/partner_avatar.dart';
 import '../../widgets/soft_card.dart';
+import '../../widgets/speech_bubble.dart';
 import '../../widgets/state_message.dart';
+import '../../widgets/tag.dart';
 import '../call_history_screen.dart' show NicknameLoader;
 
 class ChatScreen extends StatefulWidget {
@@ -53,7 +55,8 @@ class _ChatScreenState extends State<ChatScreen> {
         _nicknames = nicknames;
       });
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      // 이미 보이는 목록은 지우지 않는다
+      if (mounted && _rooms == null) setState(() => _error = error.message);
     }
   }
 
@@ -74,12 +77,13 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
       ),
     );
+    // 방에서 주고받은 메시지를 목록에 반영한다
+    if (mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final rooms = _rooms;
-    final text = Theme.of(context).textTheme;
     return TabPage(
       title: '채팅',
       child:
@@ -93,46 +97,76 @@ class _ChatScreenState extends State<ChatScreen> {
                 title: '아직 채팅할 수 있는 상대가 없어요',
                 description: '통화내역에서 두 사람이 모두 데이트에 동의하면 채팅방이 열려요.',
               )
-              : ListView.separated(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                itemCount: rooms.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (_, index) {
-                  final room = rooms[index];
-                  final nickname =
-                      _nicknames['${room.partnerId}'] ??
-                      NicknameService.unknown;
-                  return SoftCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 16,
+              : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  children: [
+                    SoftCard(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        children: [
+                          for (final (index, room) in rooms.indexed) ...[
+                            if (index > 0)
+                              const Divider(indent: 18, endIndent: 18),
+                            _buildRoom(room),
+                          ],
+                        ],
+                      ),
                     ),
-                    onTap: () => _open(room, nickname),
-                    child: Row(
-                      children: [
-                        ProfileAvatar(userId: room.partnerId, size: 56),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(nickname, style: text.titleMedium),
-                              Text(
-                                '${dayLabel(room.createdAt)}에 열린 채팅방',
-                                style: text.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(
-                          Icons.chevron_right_rounded,
-                          color: AppColors.primary,
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                  ],
+                ),
               ),
+    );
+  }
+
+  Widget _buildRoom(ChatRoom room) {
+    final text = Theme.of(context).textTheme;
+    final nickname = _nicknames['${room.partnerId}'] ?? NicknameService.unknown;
+    return InkWell(
+      onTap: () => _open(room, nickname),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        child: Row(
+          children: [
+            ProfileAvatar(userId: room.partnerId, size: 54),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          nickname,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleMedium,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        recentLabel(room.lastMessageAt ?? room.createdAt),
+                        style: text.bodySmall?.copyWith(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    room.lastMessage ?? '대화를 시작해보세요',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(fontSize: 15),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -243,9 +277,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   Widget build(BuildContext context) {
     final messages = _messages;
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        title: Text(widget.partnerNickname),
+      backgroundColor: Colors.white,
+      appBar: ChatAppBar(
+        nickname: widget.partnerNickname,
+        partnerId: widget.partnerId,
       ),
       body: Column(
         children: [
@@ -289,6 +324,37 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   }
 }
 
+/// 상대의 사진과 이름이 있는 채팅방 윗부분.
+class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
+  const ChatAppBar({
+    super.key,
+    required this.nickname,
+    required this.partnerId,
+  });
+
+  final String nickname;
+  final int partnerId;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(66);
+
+  @override
+  Widget build(BuildContext context) => AppBar(
+    toolbarHeight: 66,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
+    ),
+    title: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ProfileAvatar(userId: partnerId, size: 36),
+        const SizedBox(width: 10),
+        Flexible(child: Text(nickname, overflow: TextOverflow.ellipsis)),
+      ],
+    ),
+  );
+}
+
 /// 최근 메시지가 아래에 보이는 대화 목록.
 class ChatMessageList extends StatelessWidget {
   const ChatMessageList({
@@ -325,11 +391,7 @@ class ChatMessageList extends StatelessWidget {
             if (newDay)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  dayLabel(message.createdAt),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 13, color: AppColors.sub),
-                ),
+                child: Center(child: Tag(dayLabel(message.createdAt))),
               ),
             _Bubble(
               message: message,
@@ -367,31 +429,6 @@ class _Bubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const round = Radius.circular(20);
-    final corner = first ? const Radius.circular(6) : round;
-    final bubble = Container(
-      constraints: BoxConstraints(
-        maxWidth: MediaQuery.sizeOf(context).width * 0.7,
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      decoration: BoxDecoration(
-        color: isMine ? AppColors.primary : Colors.white,
-        borderRadius: BorderRadius.only(
-          topLeft: isMine ? round : corner,
-          topRight: isMine ? corner : round,
-          bottomLeft: round,
-          bottomRight: round,
-        ),
-      ),
-      child: Text(
-        message.text,
-        style: TextStyle(
-          fontSize: 16,
-          height: 1.45,
-          color: isMine ? Colors.white : AppColors.ink,
-        ),
-      ),
-    );
     return Padding(
       padding: EdgeInsets.only(bottom: last ? 14 : 6),
       child: Row(
@@ -411,7 +448,7 @@ class _Bubble extends StatelessWidget {
               crossAxisAlignment:
                   isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
-                bubble,
+                SpeechBubble(message.text, isMine: isMine, first: first),
                 if (last)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 5, 4, 0),
@@ -489,7 +526,7 @@ class _Composer extends StatelessWidget {
                 tooltip: '보내기',
                 style: IconButton.styleFrom(fixedSize: const Size.square(50)),
                 onPressed: enabled ? onSend : null,
-                icon: const Icon(Icons.send_rounded, size: 22),
+                icon: const Icon(Icons.arrow_upward_rounded, size: 26),
               ),
             ],
           ),

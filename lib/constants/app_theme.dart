@@ -77,6 +77,10 @@ class AppTheme {
           color: AppColors.ink,
         ),
       ),
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder:
+            (_) => const Icon(Icons.arrow_back_ios_new_rounded, size: 22),
+      ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(64, 54),
@@ -133,15 +137,6 @@ class AppTheme {
             color: selected ? AppColors.primary : AppColors.sub,
           );
         }),
-        iconTheme: WidgetStateProperty.resolveWith(
-          (states) => IconThemeData(
-            size: 26,
-            color:
-                states.contains(WidgetState.selected)
-                    ? AppColors.primary
-                    : AppColors.sub,
-          ),
-        ),
       ),
       dividerTheme: const DividerThemeData(
         color: AppColors.line,

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../constants/app_colors.dart';
 import '../../models/date_spot.dart';
 import '../../services/daon_api.dart';
+import '../../widgets/between_us.dart';
 import '../../widgets/busy_button.dart';
 import '../../widgets/partner_avatar.dart';
 import '../../widgets/soft_card.dart';
@@ -207,14 +209,14 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
     return Column(
       children: [
         Expanded(
-          child: StateMessage(
-            icon:
-                _error == null
-                    ? Icons.location_on_outlined
-                    : Icons.info_outline_rounded,
-            title: _error == null ? '어디서 만나면 좋을까요?' : '아직 추천할 수 없어요',
-            description: _error ?? '두 사람 위치의 중간 지점에서 가까운 맛집을 찾아드려요.',
-          ),
+          child:
+              _error == null
+                  ? const _MiddlePoint()
+                  : StateMessage(
+                    icon: Icons.info_outline_rounded,
+                    title: '아직 추천할 수 없어요',
+                    description: _error!,
+                  ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -229,6 +231,67 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 두 사람 사이의 식당을 찾아 준다는 안내.
+class _MiddlePoint extends StatelessWidget {
+  const _MiddlePoint();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+        child: Column(
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: BetweenUs(
+                height: 172,
+                lineY: 116,
+                child: Stack(
+                  alignment: Alignment.topCenter,
+                  children: const [
+                    SizedBox(width: 120, height: 122),
+                    Icon(
+                      Icons.location_on_rounded,
+                      size: 128,
+                      color: AppColors.pink,
+                    ),
+                    Positioned(
+                      top: 24,
+                      child: CircleAvatar(
+                        radius: 24,
+                        backgroundColor: Colors.white,
+                        child: Icon(
+                          Icons.restaurant_rounded,
+                          size: 28,
+                          color: AppColors.pink,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              '두 사람의 중간에서\n만날 곳을 찾아드려요',
+              textAlign: TextAlign.center,
+              style: text.headlineSmall,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '내 위치와 상대 위치의 가운데에서\n가까운 맛집을 추천해요',
+              textAlign: TextAlign.center,
+              style: text.bodySmall,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -255,7 +318,7 @@ class DatePlaceCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AspectRatio(
-            aspectRatio: 1.15,
+            aspectRatio: 1,
             child:
                 image == null
                     ? placeholder

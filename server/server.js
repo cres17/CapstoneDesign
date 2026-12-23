@@ -727,10 +727,17 @@ app.get('/chat-rooms/:userId', requireAuth, requireSelf, async (req, res) => {
   if (!userId) return res.status(400).json({ error: 'userId 필요' });
   try {
     const [rows] = await db.query(
-      `SELECT id, user1_id, user2_id, created_at
-       FROM chat_rooms
-       WHERE user1_id = ? OR user2_id = ?
-       ORDER BY created_at DESC`,
+      `SELECT r.id, r.user1_id, r.user2_id, r.created_at,
+              m.message AS last_message, m.created_at AS last_message_at
+       FROM chat_rooms r
+       LEFT JOIN chat_messages m ON m.id = (
+         SELECT id FROM chat_messages
+         WHERE room_id = r.id
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1
+       )
+       WHERE r.user1_id = ? OR r.user2_id = ?
+       ORDER BY COALESCE(m.created_at, r.created_at) DESC, r.id DESC`,
       [userId, userId]
     );
     res.json({ rooms: rows });

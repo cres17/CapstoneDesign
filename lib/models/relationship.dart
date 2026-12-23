@@ -34,13 +34,6 @@ class Relationship {
   bool get iAgreed => nextStep != null && myAgree >= step;
   bool get partnerAgreed => nextStep != null && partnerAgree >= step;
 
-  /// 지금 단계
-  String get stepName => switch (step) {
-    1 => '대기 중',
-    2 => '사진 공개',
-    _ => '데이트 단계',
-  };
-
   /// 다음에 서로 동의할 것
   String get _goal => step == 1 ? '사진 공개' : '데이트';
 

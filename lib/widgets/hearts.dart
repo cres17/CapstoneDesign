@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../constants/app_colors.dart';
 import '../constants/app_theme.dart';
+import 'dotted_line.dart';
 
 /// [bounds]를 채우는 하트.
 Path heartPath(Rect bounds) {
@@ -161,14 +162,11 @@ class HeartGauge extends StatelessWidget {
                   ),
                   if (change != 0)
                     Positioned(
-                      right: 0,
-                      top: change > 0 ? height / 2 - 44 : height / 2 + 34,
-                      child: Icon(
-                        change > 0
-                            ? Icons.arrow_upward_rounded
-                            : Icons.arrow_downward_rounded,
-                        size: 34,
-                        color: change > 0 ? AppColors.pink : AppColors.primary,
+                      right: 12,
+                      top: change > 0 ? height / 2 - 46 : height / 2 + 38,
+                      child: CustomPaint(
+                        size: const Size(22, 38),
+                        painter: _ArrowPainter(rising: change > 0),
                       ),
                     ),
                   Positioned(
@@ -178,7 +176,7 @@ class HeartGauge extends StatelessWidget {
                       changeText,
                       style: TextStyle(
                         fontFamily: AppTheme.numberFamily,
-                        fontSize: 24,
+                        fontSize: 25,
                         height: 1.2,
                         fontWeight: FontWeight.w900,
                         color:
@@ -194,6 +192,41 @@ class HeartGauge extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 손으로 그린 듯 살짝 휜 화살표.
+class _ArrowPainter extends CustomPainter {
+  const _ArrowPainter({required this.rising});
+
+  final bool rising;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!rising) {
+      canvas
+        ..translate(0, size.height)
+        ..scale(1, -1);
+    }
+    final path =
+        Path()
+          ..moveTo(11, 38)
+          ..cubicTo(6, 24, 14, 14, 11, 2)
+          ..moveTo(1, 12)
+          ..lineTo(11, 1)
+          ..lineTo(21, 11);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = rising ? AppColors.pink : AppColors.primary
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ArrowPainter old) => old.rising != rising;
 }
 
 class _GaugePainter extends CustomPainter {
@@ -215,10 +248,7 @@ class _GaugePainter extends CustomPainter {
     final baseY = bounds.top + bounds.height / 2;
     final levelY = bounds.bottom - bounds.height * level.clamp(0.0, 1.0);
 
-    final dots = Paint()..color = AppColors.primary.withValues(alpha: 0.7);
-    for (var x = 2.0; x < size.width; x += 8) {
-      canvas.drawCircle(Offset(x, baseY), 1.6, dots);
-    }
+    paintDots(canvas, 0, size.width, baseY);
 
     canvas.drawPath(heart, Paint()..color = Colors.white);
     final liquid = liquidPath(bounds, levelY, bounds.height * 0.05);
@@ -235,6 +265,22 @@ class _GaugePainter extends CustomPainter {
         );
     } else {
       canvas.drawPath(liquid, Paint()..color = AppColors.pink);
+    }
+    // 수면 아래 물방울. 얕게 차면 하트 밖으로 나가는 것은 잘린다
+    final drop = Paint()..color = Colors.white.withValues(alpha: 0.72);
+    for (final (x, depth, radius) in const [
+      (0.235, 0.064, 0.018),
+      (0.67, 0.076, 0.014),
+      (0.785, 0.05, 0.021),
+    ]) {
+      canvas.drawCircle(
+        Offset(
+          bounds.left + bounds.width * x,
+          levelY + bounds.height * depth,
+        ),
+        bounds.width * radius,
+        drop,
+      );
     }
     // 숫자는 하트가 덜 차도 읽히도록 수면 위는 진한 분홍, 아래는 흰색으로 그린다
     _number(canvas, bounds, AppColors.rose);
@@ -263,7 +309,7 @@ class _GaugePainter extends CustomPainter {
         text: label,
         style: TextStyle(
           fontFamily: AppTheme.numberFamily,
-          fontSize: bounds.width * (label.length > 2 ? 0.27 : 0.33),
+          fontSize: bounds.width * (label.length > 2 ? 0.28 : 0.345),
           height: 1,
           fontWeight: FontWeight.w900,
           color: color,

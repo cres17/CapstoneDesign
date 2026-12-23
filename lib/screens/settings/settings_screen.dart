@@ -112,6 +112,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       userId: _userId,
                       file: _profileImageFile,
                       size: 76,
+                      color: AppColors.primary,
                     ),
                     const SizedBox(width: 16),
                     Flexible(

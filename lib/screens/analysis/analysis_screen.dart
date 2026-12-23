@@ -8,7 +8,9 @@ import '../../services/analysis_storage_service.dart';
 import '../../services/nickname_service.dart';
 import '../../utils/date_label.dart';
 import '../../widgets/confirm_dialog.dart';
+import '../../widgets/partner_avatar.dart';
 import '../../widgets/soft_card.dart';
+import '../../widgets/speech_bubble.dart';
 import '../../widgets/state_message.dart';
 import '../call_history_screen.dart' show NicknameLoader;
 import 'analysis_detail_screen.dart';
@@ -79,11 +81,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         builder:
             (_) => AnalysisDetailScreen(
               partner: partner,
-              date: dateTimeLabel(DateTime.tryParse('${record['date']}')),
-              summary: AnalysisSummary.parse(
-                record['summary'],
-                conversation: conversation,
-              ),
+              date: momentLabel(DateTime.tryParse('${record['date']}')),
+              summary: _summaryOf(record),
               conversation: conversation,
               mySpeaker: '${record['mySpeaker'] ?? 'A'}',
               onMySpeakerChanged:
@@ -157,43 +156,84 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       );
     }
     final failed = record['failed'] == true;
-    return SoftCard(
-      onTap: failed ? null : () => _open(record, partner),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(partner, style: text.titleMedium?.copyWith(fontSize: 19)),
-                Text(
-                  dateTimeLabel(DateTime.tryParse('${record['date']}')),
-                  style: text.bodySmall,
-                ),
-                if (failed) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    '${record['message'] ?? '분석하지 못했어요.'}',
-                    style: text.bodyMedium?.copyWith(color: AppColors.rose),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (!failed) ...[
-            const SizedBox(width: 12),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(64, 46),
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                textStyle: text.labelLarge?.copyWith(fontSize: 15),
+    final header = Row(
+      children: [
+        const PersonBadge(size: 44, color: AppColors.rose),
+        const SizedBox(width: 13),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(partner, style: text.titleMedium),
+              Text(
+                momentLabel(DateTime.tryParse('${record['date']}')),
+                style: text.bodySmall,
               ),
-              onPressed: () => _open(record, partner),
-              child: const Text('자세히 보기'),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (failed) {
+      return SoftCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: 12),
+            Text(
+              '${record['message'] ?? '분석하지 못했어요.'}',
+              style: text.bodyMedium?.copyWith(color: AppColors.rose),
             ),
           ],
+        ),
+      );
+    }
+    final mySpeaker = '${record['mySpeaker'] ?? 'A'}';
+    final quotes =
+        _summaryOf(record).topics
+            .map(
+              (topic) => topic.speakers.where((review) => review.quote != null),
+            )
+            .where((reviews) => reviews.isNotEmpty)
+            .firstOrNull ??
+        const <SpeakerReview>[];
+    return SoftCard(
+      onTap: () => _open(record, partner),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          const SizedBox(height: 7),
+          for (final review in quotes)
+            Padding(
+              padding: const EdgeInsets.only(top: 7),
+              child: Align(
+                alignment:
+                    review.speaker == mySpeaker
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                child: SpeechBubble(
+                  '“${review.quote}”',
+                  isMine: review.speaker == mySpeaker,
+                  maxLines: 2,
+                ),
+              ),
+            ),
+          const SizedBox(height: 14),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
+            onPressed: () => _open(record, partner),
+            child: const Text('자세히 보기'),
+          ),
         ],
       ),
     );
   }
+
+  static AnalysisSummary _summaryOf(Map<String, dynamic> record) =>
+      AnalysisSummary.parse(
+        record['summary'],
+        conversation: '${record['conversation'] ?? ''}',
+      );
 }

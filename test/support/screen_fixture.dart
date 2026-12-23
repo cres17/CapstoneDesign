@@ -85,6 +85,16 @@ DaonApi fakeApi({
             'user1_id': 4,
             'user2_id': 1,
             'created_at': '2026-12-12T03:00:00.000Z',
+            'last_message': '성수 쪽 어떠세요?',
+            'last_message_at': '2026-12-20T03:00:00.000Z',
+          },
+          {
+            'id': 8,
+            'user1_id': 1,
+            'user2_id': 3,
+            'created_at': '2026-12-02T03:00:00.000Z',
+            'last_message': null,
+            'last_message_at': null,
           },
         ],
       });
