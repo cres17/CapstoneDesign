@@ -223,6 +223,8 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
           Row(
             children: [
               Semantics(
+                // 카드의 다른 글과 합쳐지지 않게 따로 읽는다
+                container: true,
                 button: photo,
                 label: photo ? '$name 사진 크게 보기' : null,
                 child: GestureDetector(

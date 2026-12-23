@@ -33,6 +33,13 @@ Widget _milestone({required int step}) => MilestoneScreen(
   step: step,
 );
 
+/// 스크롤하지 않고 화면 전체를 다룰 수 있는 크기
+void _useTallScreen(WidgetTester tester) {
+  tester.view.physicalSize = const Size(390, 1600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
 ChatOpener _recordChat(List<(int, String)> opened) =>
     (_, {required api, required partnerId, required nickname}) async =>
         opened.add((partnerId, nickname));
@@ -251,6 +258,7 @@ void main() {
     });
 
     testWidgets('데이트 단계인 상대는 채팅하기가 바로 보인다', (tester) async {
+      _useTallScreen(tester);
       final opened = <(int, String)>[];
       await tester.pumpWidget(
         app(
@@ -263,13 +271,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('채팅하기'), 200);
       await tester.tap(find.text('채팅하기'));
       await tester.pumpAndSettle();
       expect(opened, [(4, '노을')]);
     });
 
     testWidgets('공개된 사진이 여러 장이면 옆으로 넘겨 본다', (tester) async {
+      _useTallScreen(tester);
       final sent = <http.Request>[];
       await tester.pumpWidget(
         app(
@@ -286,7 +294,7 @@ void main() {
       expect(sent.last.url.path, '/users/3/photos');
       PageDots dots() => tester.widget(find.byType(PageDots));
       expect((dots().count, dots().index), (3, 0));
-      await tester.drag(find.byType(PageView), const Offset(-500, 0));
+      await tester.drag(find.byType(PageView), const Offset(-300, 0));
       await tester.pumpAndSettle();
       expect(dots().index, 1);
       await tester.tap(find.text('닫기'));
@@ -327,6 +335,7 @@ void main() {
       WidgetTester tester, {
       Map<String, http.Response Function(http.Request)> overrides = const {},
     }) async {
+      _useTallScreen(tester);
       final sent = <http.Request>[];
       await tester.pumpWidget(
         app(
@@ -447,9 +456,7 @@ void main() {
     }
 
     testWidgets('두 사람의 중간 지점으로 찾고 지도를 연다', (tester) async {
-      tester.view.physicalSize = const Size(390, 1600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
+      _useTallScreen(tester);
       final sent = <http.Request>[];
       Uri? opened;
       await open(
