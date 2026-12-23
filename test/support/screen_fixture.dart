@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:capstone_porj/constants/app_theme.dart';
+import 'package:capstone_porj/models/date_spot.dart';
 import 'package:capstone_porj/providers/analysis_prediction_provider.dart';
 import 'package:capstone_porj/services/analysis_storage_service.dart';
 import 'package:capstone_porj/services/daon_api.dart';
@@ -20,9 +21,36 @@ Future<Map<String, String>> loadNicknames(Iterable<String> ids) async => {
 
 final spotsXml = utf8.encode('''
 <response><header><resultCode>0000</resultCode></header><body><items>
-<item><title>성수 작은식당</title><addr1>서울특별시 성동구 서울숲길 00</addr1><mapx>127.04</mapx><mapy>37.54</mapy><firstimage>http://tong.visitkorea.or.kr/a.jpg</firstimage></item>
-<item><title>한강 국수</title><addr1>서울특별시 광진구 자양로 00</addr1><addr2>1층</addr2></item>
+<item><contentid>100</contentid><contenttypeid>39</contenttypeid><cat3>A05020100</cat3><dist>412.5</dist><title>성수 작은식당</title><addr1>서울특별시 성동구 서울숲길 00</addr1><mapx>127.04</mapx><mapy>37.54</mapy><firstimage>http://tong.visitkorea.or.kr/a.jpg</firstimage></item>
+<item><contentid>101</contentid><contenttypeid>39</contenttypeid><cat3>A05020100</cat3><dist>1630</dist><title>한강 국수</title><addr1>서울특별시 광진구 자양로 00</addr1><addr2>1층</addr2></item>
+<item><contentid>102</contentid><contenttypeid>39</contenttypeid><cat3>A05020200</cat3><dist>3480</dist><title>가람 파스타</title><addr1>서울특별시 성동구 연무장길 00</addr1></item>
+<item><contentid>103</contentid><contenttypeid>39</contenttypeid><cat3>A05020900</cat3><dist>510</dist><title>온도</title><addr1>서울특별시 성동구 서울숲2길 00</addr1></item>
 </items></body></response>''');
+
+const placeDetail = {
+  'id': '100',
+  'type': 39,
+  'title': '성수 작은식당',
+  'address': '서울특별시 성동구 서울숲길 00',
+  'latitude': 37.54,
+  'longitude': 127.04,
+  'overview': '제철 나물과 솥밥을 내는 작은 식당이에요.',
+  'hours': '11:30~21:00',
+  'closed': '월요일',
+  'menu': '솥밥',
+  'fee': '',
+  'tel': '02-000-0000',
+  'images': [
+    'https://tong.visitkorea.or.kr/a.jpg',
+    'https://tong.visitkorea.or.kr/b.jpg',
+  ],
+};
+
+const sharedPlace = DateSpot(
+  id: '100',
+  title: '성수 작은식당',
+  address: '서울특별시 성동구 서울숲길 00',
+);
 
 /// 화면에 필요한 서버 응답. [overrides]로 경로별 응답을 바꾼다.
 DaonApi fakeApi({
@@ -76,7 +104,18 @@ DaonApi fakeApi({
         ],
       });
     }
-    if (path == '/api/date-spots') return http.Response.bytes(spotsXml, 200);
+    if (path == '/api/date-spots') {
+      return http.Response.bytes(
+        request.url.queryParameters['type'] == '39'
+            ? spotsXml
+            : utf8.encode(
+              '<response><header><resultCode>0000</resultCode></header></response>',
+            ),
+        200,
+      );
+    }
+    if (path.startsWith('/api/date-spots/')) return json(placeDetail);
+    if (path.endsWith('/places')) return json({'success': true}, 201);
     if (path.startsWith('/chat-rooms/')) {
       return json({
         'rooms': [

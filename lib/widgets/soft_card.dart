@@ -39,9 +39,13 @@ class TabPage extends StatelessWidget {
     required this.title,
     required this.child,
     this.trailing,
+    this.showBack = false,
   });
 
   final String title;
+
+  /// 탭이 아니라 다른 화면 위에 열었을 때 뒤로 가는 버튼을 보여 준다.
+  final bool showBack;
   final Widget child;
   final Widget? trailing;
 
@@ -53,11 +57,12 @@ class TabPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 12, 8),
+            padding: EdgeInsets.fromLTRB(showBack ? 10 : 24, 12, 12, 8),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),
               child: Row(
                 children: [
+                  if (showBack) const BackButton(),
                   Expanded(
                     child: Semantics(
                       header: true,

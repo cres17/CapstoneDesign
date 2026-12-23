@@ -1,3 +1,5 @@
+import 'date_spot.dart';
+
 class ChatRoom {
   const ChatRoom({
     required this.id,
@@ -31,6 +33,8 @@ class ChatMessage {
   const ChatMessage({
     required this.senderId,
     required this.text,
+    this.id,
+    this.place,
     this.createdAt,
   });
 
@@ -38,10 +42,17 @@ class ChatMessage {
   factory ChatMessage.fromJson(Map<dynamic, dynamic> json) => ChatMessage(
     senderId: num.parse('${json['sender_id'] ?? json['senderId']}').toInt(),
     text: '${json['message'] ?? ''}',
+    id: json['id'] as int?,
+    place: DateSpot.fromShared(json['place']),
     createdAt: DateTime.tryParse('${json['created_at']}'),
   );
 
+  /// 저장된 번호. 같은 메시지를 목록과 실시간으로 두 번 받았는지 가린다.
+  final int? id;
   final int senderId;
   final String text;
+
+  /// 공유한 장소. 있으면 글 대신 장소 카드로 보여 준다.
+  final DateSpot? place;
   final DateTime? createdAt;
 }

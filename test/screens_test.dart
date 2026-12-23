@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:capstone_porj/models/analysis_summary.dart';
 import 'package:capstone_porj/models/chat.dart';
+import 'package:capstone_porj/models/date_spot.dart';
 import 'package:capstone_porj/screens/analysis/analysis_detail_screen.dart';
 import 'package:capstone_porj/screens/analysis/analysis_screen.dart';
 import 'package:capstone_porj/screens/auth/login_screen.dart';
@@ -9,6 +10,7 @@ import 'package:capstone_porj/screens/auth/signup_screen.dart';
 import 'package:capstone_porj/screens/call_history_screen.dart';
 import 'package:capstone_porj/screens/chat/chat_screen.dart';
 import 'package:capstone_porj/screens/date_recommendation/date_recommendation_screen.dart';
+import 'package:capstone_porj/screens/date_recommendation/place_detail_screen.dart';
 import 'package:capstone_porj/screens/main/main_screen.dart';
 import 'package:capstone_porj/screens/milestone_screen.dart';
 import 'package:capstone_porj/screens/prediction/prediction_screen.dart';
@@ -17,6 +19,7 @@ import 'package:capstone_porj/screens/splash/splash_screen.dart';
 import 'package:capstone_porj/services/daon_api.dart';
 import 'package:capstone_porj/widgets/hearts.dart';
 import 'package:capstone_porj/widgets/photo_pager.dart';
+import 'package:capstone_porj/widgets/place/place_cards.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -94,6 +97,16 @@ void main() {
       true,
     ),
     '설정': (() => SettingsScreen(api: fakeApi()), true),
+    '장소 상세': (
+      () => PlaceDetailScreen(
+        api: fakeApi(),
+        spot: sharedPlace,
+        partnerId: 4,
+        partnerNickname: '노을',
+        onShared: () {},
+      ),
+      false,
+    ),
     '사진이 공개된 순간': (() => _milestone(step: 2), false),
     '데이트에 동의한 순간': (() => _milestone(step: 3), false),
   };
@@ -440,6 +453,7 @@ void main() {
       WidgetTester tester,
       DaonApi api, {
       Future<bool> Function(Uri uri)? openMap,
+      List<(int, String)>? opened,
     }) async {
       await tester.pumpWidget(
         app(
@@ -447,6 +461,7 @@ void main() {
             api: api,
             locate: _here,
             openMap: openMap ?? (_) async => true,
+            openChat: _recordChat(opened ?? []),
           ),
           tab: true,
         ),
@@ -473,10 +488,81 @@ void main() {
       expect(find.text('성수 작은식당'), findsOneWidget);
       expect(find.text('서울특별시 광진구 자양로 00 1층'), findsOneWidget);
 
-      await tester.tap(find.text('위치 보기').first);
+      await tester.tap(find.text('성수 작은식당'));
+      await tester.pumpAndSettle();
+      expect(find.text('제철 나물과 솥밥을 내는 작은 식당이에요.'), findsOneWidget);
+      expect(find.text('11:30~21:00'), findsOneWidget);
+      // 알 수 없는 항목은 이름도 보이지 않는다
+      expect(find.text('이용 요금'), findsNothing);
+      await tester.tap(find.text('지도'));
       await tester.pump();
       expect(opened!.host, 'map.kakao.com');
       expect(opened!.pathSegments, ['link', 'map', '성수 작은식당,37.54,127.04']);
+    });
+
+    testWidgets('장소를 함께 보낼 말과 채팅에 공유하고 채팅방으로 간다', (tester) async {
+      _useTallScreen(tester);
+      final sent = <http.Request>[];
+      final opened = <(int, String)>[];
+      await open(tester, fakeApi(sent: sent), opened: opened);
+      await tester.tap(find.text('한강 국수'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('채팅에 공유하기'));
+      await tester.pumpAndSettle();
+      expect(find.text('노을님과의 채팅방으로 보내요'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, ' 여기 어때요? ');
+      await tester.tap(find.text('보내기'));
+      await tester.pumpAndSettle();
+      final share = sent.singleWhere((request) => request.method == 'POST');
+      expect(share.url.path, '/chat-rooms/9/places');
+      expect(jsonDecode(share.body), {
+        'id': '101',
+        'type': 39,
+        'message': '여기 어때요?',
+      });
+      expect(opened, [(4, '노을')]);
+    });
+
+    testWidgets('검색과 필터로 고르고, 없으면 조건을 지울 수 있다', (tester) async {
+      _useTallScreen(tester);
+      final sent = <http.Request>[];
+      await open(tester, fakeApi(sent: sent));
+      List<String> titles() =>
+          tester
+              .widgetList<DatePlaceCard>(find.byType(DatePlaceCard))
+              .map((card) => card.spot.title)
+              .toList();
+      expect(titles(), ['성수 작은식당', '한강 국수', '가람 파스타']);
+
+      await tester.tap(find.byTooltip('필터'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3km 안'));
+      await tester.tap(find.widgetWithText(ChoiceChip, '한식'));
+      await tester.tap(find.text('이름 순'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2곳 보기'));
+      await tester.pumpAndSettle();
+      expect(titles(), ['성수 작은식당', '한강 국수']);
+      expect(find.byTooltip('필터, 3개 적용 중'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '없는 가게');
+      await tester.pumpAndSettle();
+      expect(find.text('조건에 맞는 곳이 없어요'), findsOneWidget);
+      await tester.tap(find.text('조건 지우기'));
+      await tester.pumpAndSettle();
+      expect(titles(), hasLength(3));
+
+      // 음식점과 카페는 한 번에 받고, 다른 종류는 고를 때 받는다
+      int lists() => sent.where((r) => r.url.path == '/api/date-spots').length;
+      await tester.tap(find.text('카페'));
+      await tester.pumpAndSettle();
+      expect(titles(), ['온도']);
+      expect(lists(), 1);
+      await tester.tap(find.text('볼거리'));
+      await tester.pumpAndSettle();
+      expect(find.text('가까운 곳이 없어요'), findsOneWidget);
+      expect(sent.last.url.queryParameters['type'], '12');
+      expect(lists(), 2);
     });
 
     testWidgets('상대의 위치가 없으면 엉뚱한 곳을 찾지 않고 알린다', (tester) async {
@@ -598,6 +684,43 @@ void main() {
     expect(find.text('노을'), findsOneWidget);
     expect(find.text('성수 쪽 어떠세요?'), findsOneWidget);
     expect(find.text('대화를 시작해보세요'), findsOneWidget);
+  });
+
+  testWidgets('공유한 장소는 카드로 보이고 누르면 그 장소를 연다', (tester) async {
+    DateSpot? opened;
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: ChatMessageList(
+            myUserId: 1,
+            partnerId: 4,
+            onOpenPlace: (spot) => opened = spot,
+            messages: [
+              ChatMessage.fromJson({
+                'id': 5,
+                'sender_id': 4,
+                'message': '장소를 공유했어요: 온도 커피',
+                'place': {
+                  'id': '103',
+                  'type': 39,
+                  'title': '온도 커피',
+                  'address': '서울 성동구',
+                  'latitude': 37.5,
+                  'longitude': 127,
+                  'image': null,
+                },
+                'created_at': '2026-12-23T12:00:00.000Z',
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('장소를 공유했어요: 온도 커피'), findsNothing);
+    await tester.tap(find.text('온도 커피'));
+    expect(opened!.id, '103');
+    expect(opened!.category, PlaceCategory.cafe);
   });
 
   testWidgets('이어 보낸 메시지는 묶고 날짜가 바뀌면 나눈다', (tester) async {

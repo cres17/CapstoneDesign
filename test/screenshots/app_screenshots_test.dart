@@ -9,6 +9,7 @@ import 'package:capstone_porj/screens/auth/signup_screen.dart';
 import 'package:capstone_porj/screens/call_history_screen.dart';
 import 'package:capstone_porj/screens/chat/chat_screen.dart';
 import 'package:capstone_porj/screens/date_recommendation/date_recommendation_screen.dart';
+import 'package:capstone_porj/screens/date_recommendation/place_detail_screen.dart';
 import 'package:capstone_porj/screens/main/main_screen.dart';
 import 'package:capstone_porj/screens/milestone_screen.dart';
 import 'package:capstone_porj/screens/prediction/prediction_screen.dart';
@@ -104,6 +105,12 @@ void main() {
                     text: text,
                     createdAt: DateTime(2026, 12, 23, 21, 4),
                   ),
+                ChatMessage(
+                  senderId: 1,
+                  text: '',
+                  place: sharedPlace,
+                  createdAt: DateTime(2026, 12, 23, 21, 6),
+                ),
               ],
             ),
           ),
@@ -114,6 +121,16 @@ void main() {
           padding: EdgeInsets.all(24),
           child: Center(child: CoupleWaiting()),
         ), tab: true),
+    '18-place-detail':
+        () => app(
+          PlaceDetailScreen(
+            api: fakeApi(),
+            spot: sharedPlace,
+            partnerId: 4,
+            partnerNickname: '노을',
+            onShared: () {},
+          ),
+        ),
     for (final (name, step) in const [
       ('16-photos-open', 2),
       ('17-date-agreed', 3),
