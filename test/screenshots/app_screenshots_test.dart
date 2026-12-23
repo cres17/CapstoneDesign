@@ -22,6 +22,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/photo_http.dart';
 import '../support/screen_fixture.dart';
 
 /// 화면 그림을 shots/ 아래에 남긴다. 비교하는 검사가 아니라 눈으로 확인하기 위한 것이다.
@@ -30,6 +31,7 @@ import '../support/screen_fixture.dart';
 void main() {
   const enabled = bool.fromEnvironment('SCREENSHOTS');
 
+  setUpAll(holdPlacePhotos);
   setUpAll(() async {
     final manifest =
         jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;

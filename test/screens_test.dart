@@ -25,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/photo_http.dart';
 import 'support/screen_fixture.dart';
 
 Future<Coordinates> _here() async => (latitude: 37.5, longitude: 127.0);
@@ -48,6 +49,7 @@ ChatOpener _recordChat(List<(int, String)> opened) =>
         opened.add((partnerId, nickname));
 
 void main() {
+  setUpAll(holdPlacePhotos);
   setUp(() {
     SharedPreferences.setMockInitialValues({
       'user_id': 1,

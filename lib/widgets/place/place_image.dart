@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/date_spot.dart';
 
-/// 장소 사진. 사진이 없거나 불러오지 못하면 종류에 맞는 그림을 보여 준다.
+/// 장소 사진. 사진이 없거나 아직 받지 못했으면 종류에 맞는 그림을 보여 준다.
 class PlaceImage extends StatelessWidget {
   const PlaceImage({super.key, required this.category, this.url});
 
@@ -29,8 +29,8 @@ class PlaceImage extends StatelessWidget {
       fit: BoxFit.cover,
       excludeFromSemantics: true,
       errorBuilder: (_, _, _) => placeholder,
-      loadingBuilder:
-          (_, child, progress) => progress == null ? child : placeholder,
+      frameBuilder:
+          (_, child, frame, _) => frame == null ? placeholder : child,
     );
   }
 }
