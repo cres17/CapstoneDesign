@@ -1,392 +1,365 @@
 import 'package:flutter/material.dart';
-import 'package:capstone_porj/services/api_auth.dart';
-import 'package:capstone_porj/services/nickname_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
-import '../config/app_config.dart';
+import 'package:flutter/services.dart';
+
+import '../constants/app_colors.dart';
+import '../constants/app_theme.dart';
+import '../models/relationship.dart';
+import '../services/auth_service.dart';
+import '../services/daon_api.dart';
+import '../services/nickname_service.dart';
+import '../services/seen_steps.dart';
+import '../widgets/busy_button.dart';
+import '../widgets/partner_avatar.dart';
+import '../widgets/portrait_pair.dart';
+import '../widgets/relationship_steps.dart';
+import '../widgets/soft/soft_motion.dart';
+import '../widgets/soft_card.dart';
+import '../widgets/state_message.dart';
+import 'milestone_screen.dart';
+
+typedef NicknameLoader =
+    Future<Map<String, String>> Function(Iterable<String> userIds);
 
 class CallHistoryScreen extends StatefulWidget {
-  const CallHistoryScreen({Key? key}) : super(key: key);
+  const CallHistoryScreen({
+    super.key,
+    this.api,
+    this.loadNicknames = NicknameService.load,
+    this.onOpenChat,
+    this.onOpenPlaces,
+  });
+
+  final DaonApi? api;
+  final NicknameLoader loadNicknames;
+
+  /// 서로 데이트에 동의한 뒤 이어서 갈 탭
+  final VoidCallback? onOpenChat;
+  final VoidCallback? onOpenPlaces;
 
   @override
   State<CallHistoryScreen> createState() => _CallHistoryScreenState();
 }
 
 class _CallHistoryScreenState extends State<CallHistoryScreen> {
-  List<dynamic> _partners = [];
-  bool _isLoading = true;
-  Map<String, String> _userIdToNickname = {}; // userId → 닉네임 매핑
+  late final DaonApi _api = widget.api ?? DaonApi();
+  List<Relationship>? _partners;
+  Map<String, String> _nicknames = {};
+  MyPhoto _me = (userId: null, file: null);
+  String? _error;
+  int? _answering;
 
   @override
   void initState() {
     super.initState();
-    _fetchCallHistory();
+    _load();
   }
 
-  Future<void> _fetchCallHistory() async {
-    setState(() {
-      _isLoading = true;
-    });
-    final prefs = await SharedPreferences.getInstance();
-    final userId = prefs.getInt('user_id');
-    if (userId == null) return;
-    final url = Uri.parse('${AppConfig.serverUrl}/call-history/$userId');
-    final res = await http.get(url, headers: await ApiAuth.headers(json: false));
-    if (res.statusCode == 200) {
-      final body = jsonDecode(res.body);
-      final partners = body['partners'] ?? [];
-      // user_id 목록 추출
-      final userIds =
-          partners
-              .map((e) => e['partner_id'].toString())
-              .toSet()
-              .cast<String>();
-      final nicknameMap = await NicknameService.load(userIds);
+  /// 목록을 불러온다. 그사이 단계가 오른 상대가 있으면 그 순간을 먼저 보여 주고 true를 돌려준다.
+  Future<bool> _load() async {
+    if (_error != null) setState(() => _error = null);
+    try {
+      final partners = await _api.relationships();
+      final nicknames = await widget.loadNicknames(
+        partners.map((partner) => '${partner.partnerId}'),
+      );
+      final me = await AuthService.myPhoto();
+      // 화면을 떠났으면 보여 주지 못한 순간을 본 것으로 적지 않는다
+      if (!mounted) return false;
+      final advanced = await SeenSteps.update(partners);
+      if (!mounted) return false;
+      _nicknames = nicknames;
+      _me = me;
+      (Relationship, MilestoneChoice?)? last;
+      for (final partner in advanced) {
+        last = (partner, await _celebrate(partner));
+        if (!mounted) return true;
+      }
+      // 돌아온 뒤에 바꿔야 길이 이어지는 것이 보인다
+      setState(() => _partners = partners);
+      switch (last) {
+        case (final partner, MilestoneChoice.photo):
+          _showPhoto(partner);
+        case (_, MilestoneChoice.chat):
+          widget.onOpenChat?.call();
+        case (_, MilestoneChoice.places):
+          widget.onOpenPlaces?.call();
+        case _:
+      }
+      return last != null;
+    } on ApiException catch (error) {
+      if (!mounted) return false;
+      // 이미 보이는 목록은 지우지 않는다
+      if (_partners == null) {
+        setState(() => _error = error.message);
+      } else {
+        _showMessage(error.message);
+      }
+      return false;
+    }
+  }
+
+  Future<MilestoneChoice?> _celebrate(Relationship partner) =>
+      Navigator.of(context, rootNavigator: true).push(
+        PageRouteBuilder<MilestoneChoice>(
+          fullscreenDialog: true,
+          transitionDuration: const Duration(milliseconds: 320),
+          pageBuilder:
+              (_, _, _) => MilestoneScreen(
+                me: _me,
+                partnerId: partner.partnerId,
+                partnerName: _nameOf(partner),
+                step: partner.step,
+              ),
+          transitionsBuilder:
+              (_, animation, _, child) =>
+                  FadeTransition(opacity: animation, child: child),
+        ),
+      );
+
+  String _nameOf(Relationship partner) =>
+      _nicknames['${partner.partnerId}'] ?? NicknameService.unknown;
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _ask(Relationship partner) async {
+    final agree = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
+      ),
+      builder:
+          (_) => _AnswerSheet(
+            me: _me,
+            name: _nameOf(partner),
+            relationship: partner,
+          ),
+    );
+    if (agree == null || !mounted) return;
+    setState(() => _answering = partner.partnerId);
+    try {
+      await _api.answer(partner, agree: agree);
       if (!mounted) return;
-      setState(() {
-        _partners = partners;
-        _userIdToNickname = nicknameMap;
-        _isLoading = false;
-      });
-    } else {
-      setState(() {
-        _isLoading = false;
-      });
+      final advanced = await _load();
+      if (!mounted || advanced) return;
+      _showMessage(agree ? '동의했어요.' : '거절했어요. 목록에서 지웠습니다.');
+    } on ApiException catch (error) {
+      if (mounted) _showMessage(error.message);
+    } finally {
+      if (mounted) setState(() => _answering = null);
     }
   }
 
-  // 카드 클릭 시 동의/거절 다이얼로그
-  void _showStepDialog(Map partner) async {
-    final prefs = await SharedPreferences.getInstance();
-    final myUserId = prefs.getInt('user_id');
-    final partnerId = partner['partner_id']; // 반드시 숫자(user_id)여야 함
-    final step = partner['step'] ?? 1;
-    final myAgree = partner['my_agree'] ?? 0;
-    final partnerAgree = partner['partner_agree'] ?? 0;
-
-    if (step == 1) {
-      // 둘 다 동의해야 사진 공개
-      if (myAgree == 1 && partnerAgree == 1) {
-        // 사진 공개
-        showDialog(
-          context: context,
-          builder:
-              (context) => AlertDialog(
-                title: const Text('상대방 사진'),
-                content: Image.network(
-                  '${AppConfig.serverUrl}/user-profile/$partnerId',
-                  headers: ApiAuth.imageHeaders(),
-                  errorBuilder:
-                      (context, error, stackTrace) => const Text('이미지 없음'),
-                ),
-                actions: [
+  void _showPhoto(Relationship partner) {
+    showDialog<void>(
+      context: context,
+      builder:
+          (context) => Dialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(34),
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+                      ),
+                      child: ProfilePhoto(userId: partner.partnerId),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _nameOf(partner),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: const Text('닫기'),
                   ),
                 ],
               ),
-        );
-        return;
-      }
-
-      // 아직 동의가 안 된 경우
-      final result = await showDialog<bool>(
-        context: context,
-        builder:
-            (context) => AlertDialog(
-              title: const Text('다음 단계로 진행'),
-              content: Text(
-                partnerAgree == 1
-                    ? '상대방이 이미 동의했습니다. 사진을 공개하시겠습니까?'
-                    : '서로의 사진을 공개하시겠습니까?',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('거절'),
-                ),
-                if (myAgree == 0)
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('동의'),
-                  ),
-              ],
             ),
-      );
-      if (result == null) return;
-
-      final url = Uri.parse('${AppConfig.serverUrl}/call-partner/step');
-      final res = await http.post(
-        url,
-        headers: await ApiAuth.headers(),
-        body: jsonEncode({
-          'user_id': myUserId,
-          'partnerId': partnerId, // 숫자(user_id)로 보냄
-          'agree': result,
-          'nextStep': step == 2 ? 3 : 2, // 단계에 따라 2 또는 3
-        }),
-      );
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data['rejected'] == true) {
-          // 거절하면 서버가 두 사람의 기록을 지우므로 목록에서도 뺀다
-          setState(() {
-            _partners.remove(partner);
-          });
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('거절했습니다. 목록에서 삭제됩니다.')));
-          return;
-        }
-        if (data['step'] == 3) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('서로 동의하여 데이트 단계로 진입합니다!')),
-          );
-          setState(() {
-            partner['step'] = 3;
-            partner['my_agree'] = 2;
-            partner['partner_agree'] = 2;
-          });
-        } else if (data['step'] == 2) {
-          setState(() {
-            partner['step'] = 2;
-            partner['my_agree'] = 1;
-          });
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('사진 공개 단계로 진입합니다!')));
-        } else {
-          setState(() {
-            partner['my_agree'] = 1;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('동의가 저장되었습니다. 상대방의 동의를 기다려주세요.')),
-          );
-        }
-      }
-    } else if (step == 2) {
-      // 2단계(사진 공개) 상태에서 카드 클릭 시
-      if (myAgree == 2 && partnerAgree == 2) {
-        // 이미 데이트 단계
-        showDialog(
-          context: context,
-          builder:
-              (context) => AlertDialog(
-                title: const Text('데이트 단계'),
-                content: const Text('서로 데이트에 동의했습니다!'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('닫기'),
-                  ),
-                ],
-              ),
-        );
-        return;
-      }
-
-      // 아직 데이트 동의 전 → 다이얼로그 띄우기
-      final result = await showDialog<bool>(
-        context: context,
-        builder:
-            (context) => AlertDialog(
-              title: const Text('데이트 단계로 진행'),
-              content: Text(
-                partnerAgree == 2
-                    ? '상대방이 이미 데이트에 동의했습니다. 데이트에 동의하시겠습니까?'
-                    : '서로 데이트에 동의하면 채팅방이 개설됩니다.\n진행하시겠습니까?',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('거절'),
-                ),
-                if (myAgree < 2)
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('동의'),
-                  ),
-              ],
-            ),
-      );
-      if (result == null) return;
-
-      // 서버에 3단계 동의 요청
-      final url = Uri.parse('${AppConfig.serverUrl}/call-partner/step');
-      final res = await http.post(
-        url,
-        headers: await ApiAuth.headers(),
-        body: jsonEncode({
-          'user_id': myUserId,
-          'partnerId': partnerId, // 숫자(user_id)로 보냄
-          'agree': result,
-          'nextStep': step == 2 ? 3 : 2, // 단계에 따라 2 또는 3
-        }),
-      );
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data['rejected'] == true) {
-          // 거절하면 서버가 두 사람의 기록을 지우므로 목록에서도 뺀다
-          setState(() {
-            _partners.remove(partner);
-          });
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('거절했습니다. 목록에서 삭제됩니다.')));
-          return;
-        }
-        if (data['step'] == 3) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('서로 동의하여 데이트 단계로 진입합니다!')),
-          );
-          setState(() {
-            partner['step'] = 3;
-            partner['my_agree'] = 2;
-            partner['partner_agree'] = 2;
-          });
-        } else {
-          setState(() {
-            partner['my_agree'] = 2;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('동의가 저장되었습니다. 상대방의 동의를 기다려주세요.')),
-          );
-        }
-      }
-    } else if (step == 3) {
-      // 이미 데이트 단계
-      showDialog(
-        context: context,
-        builder:
-            (context) => AlertDialog(
-              title: const Text('데이트 단계'),
-              content: const Text('서로 데이트에 동의했습니다!'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('닫기'),
-                ),
-              ],
-            ),
-      );
-    }
+          ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_partners.isEmpty) {
-      return const Center(child: Text('통화내역이 없습니다.'));
-    }
-    return ListView.builder(
-      itemCount: _partners.length,
-      itemBuilder: (context, index) {
-        final partner = _partners[index];
-        final step = partner['step'] ?? 1;
-        final partnerId = partner['partner_id'].toString();
-        final partnerNickname = _userIdToNickname[partnerId] ?? NicknameService.unknown;
-
-        // 2, 3단계에서만 썸네일 노출
-        final showProfile = (step == 2 || step == 3);
-
-        return Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: ListTile(
-            leading:
-                showProfile
-                    ? GestureDetector(
-                      onTap: () => _showPartnerImageDialog(partnerId),
-                      child: CircleAvatar(
-                        radius: 28,
-                        backgroundColor: Colors.grey[200],
-                        backgroundImage: NetworkImage(
-                          '${AppConfig.serverUrl}/user-profile/$partnerId',
-                          headers: ApiAuth.imageHeaders(),
-                        ),
-                        onBackgroundImageError: (_, __) {},
-                        child: Container(), // 이미지 없을 때 기본 아이콘 안보이게
+    final partners = _partners;
+    return TabPage(
+      title: '통화내역',
+      child:
+          _error != null
+              ? StateMessage.error(message: _error!, onRetry: _load)
+              : partners == null
+              ? const Center(child: CircularProgressIndicator())
+              : partners.isEmpty
+              ? const StateMessage(
+                icon: Icons.schedule_rounded,
+                title: '아직 통화내역이 없어요',
+                description: '홈에서 상대방과 연결하면 여기에 기록돼요.',
+              )
+              : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView.separated(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  itemCount: partners.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 14),
+                  itemBuilder:
+                      (_, index) => Appear.rise(
+                        key: ValueKey(partners[index].partnerId),
+                        order: index,
+                        child: _buildCard(partners[index]),
                       ),
-                    )
-                    : CircleAvatar(
-                      backgroundColor: Colors.grey[200],
-                      child: Icon(Icons.person, color: Colors.grey[600]),
-                    ),
-            title: Text('상대방: $partnerNickname'),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('통화 ${partner['count']}회'),
-                if (showProfile)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4.0),
-                    child: Text(
-                      '이미지를 누르면 크게 볼 수 있습니다.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                    ),
-                  ),
-              ],
-            ),
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color:
-                    step == 3
-                        ? Colors.pink.shade100
-                        : step == 2
-                        ? Colors.purple.shade100
-                        : Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                step == 3
-                    ? '데이트 단계'
-                    : step == 2
-                    ? '사진 공개'
-                    : '대기 중',
-                style: TextStyle(
-                  color:
-                      step == 3
-                          ? Colors.pink
-                          : step == 2
-                          ? Colors.purple
-                          : Colors.blue,
-                  fontWeight: FontWeight.bold,
                 ),
               ),
-            ),
-            onTap: () => _showStepDialog(partner),
-          ),
-        );
-      },
     );
   }
 
-  // 상대방 이미지 다이얼로그 함수 추가
-  void _showPartnerImageDialog(String partnerId) {
-    showDialog(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: const Text('상대방 프로필 이미지'),
-            content: Image.network(
-              '${AppConfig.serverUrl}/user-profile/$partnerId',
-              headers: ApiAuth.imageHeaders(),
-              fit: BoxFit.cover,
-              errorBuilder:
-                  (context, error, stackTrace) =>
-                      const Text('이미지를 불러올 수 없습니다.'),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('닫기'),
+  Widget _buildCard(Relationship partner) {
+    final text = Theme.of(context).textTheme;
+    final answer = partner.answerLabel;
+    final photo = partner.photosVisible;
+    final name = _nameOf(partner);
+    return SoftCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Semantics(
+                button: photo,
+                label: photo ? '$name 사진 크게 보기' : null,
+                child: GestureDetector(
+                  onTap: photo ? () => _showPhoto(partner) : null,
+                  child: ProfileAvatar(
+                    userId: photo ? partner.partnerId : null,
+                    veil: photo ? 0 : 1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: text.titleMedium?.copyWith(fontSize: 19)),
+                    Text('통화 ${partner.count}회', style: text.bodySmall),
+                  ],
+                ),
               ),
             ],
           ),
+          const SizedBox(height: 10),
+          RelationshipSteps(step: partner.step),
+          const SizedBox(height: 14),
+          Text(partner.guide, style: text.bodyMedium),
+          if (answer != null) ...[
+            const SizedBox(height: 14),
+            BusyButton(
+              label: answer,
+              busy: _answering == partner.partnerId,
+              onPressed: _answering == null ? () => _ask(partner) : null,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 사진 공개나 데이트에 동의할지 묻는 창. 닫으면 답하지 않은 것이다.
+class _AnswerSheet extends StatelessWidget {
+  const _AnswerSheet({
+    required this.me,
+    required this.name,
+    required this.relationship,
+  });
+
+  final MyPhoto me;
+  final String name;
+  final Relationship relationship;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final portrait =
+        relationship.photosVisible ? Portrait.open : Portrait.hidden;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 190,
+              child: PortraitPair(
+                me: me,
+                partnerId: relationship.partnerId,
+                partnerName: name,
+                mine: portrait,
+                theirs: portrait,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              relationship.question,
+              textAlign: TextAlign.center,
+              style: text.headlineSmall?.copyWith(fontSize: 21),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${relationship.partnerAgreed ? '$name님은 이미 동의했어요.\n' : ''}'
+              '거절하면 두 사람의 통화내역이 지워지고 되돌릴 수 없어요.',
+              textAlign: TextAlign.center,
+              style: text.bodySmall,
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: Squish(
+                    child: FilledButton(
+                      style: AppTheme.quietButton(
+                        AppColors.lavender,
+                        foreground: AppColors.error,
+                      ),
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('거절'),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Squish(
+                    child: FilledButton(
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.pop(context, true);
+                      },
+                      child: const Text('동의'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,15 +1,63 @@
 import 'package:flutter/material.dart';
-import 'package:capstone_porj/services/api_auth.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
-import 'package:xml/xml.dart' as xml;
-import '../../constants/app_colors.dart';
-import 'dart:convert'; // 한글 깨짐 방지용
-import '../../config/app_config.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../models/date_spot.dart';
+import '../../services/daon_api.dart';
+import '../../widgets/busy_button.dart';
+import '../../widgets/partner_avatar.dart';
+import '../../widgets/soft/middle_point_stage.dart';
+import '../../widgets/soft/soft_motion.dart';
+import '../../widgets/soft/soft_panel.dart';
+import '../../widgets/soft_card.dart';
+import '../../widgets/state_message.dart';
+import '../../widgets/tag.dart';
+
+typedef Coordinates = ({double latitude, double longitude});
 
 class DateRecommendationScreen extends StatefulWidget {
-  const DateRecommendationScreen({Key? key}) : super(key: key);
+  const DateRecommendationScreen({
+    super.key,
+    this.api,
+    this.locate = currentCoordinates,
+    this.openMap = openInMap,
+  });
+
+  final DaonApi? api;
+
+  /// 내 현재 위치. 얻지 못하면 이유를 담은 [ApiException].
+  final Future<Coordinates> Function() locate;
+  final Future<bool> Function(Uri uri) openMap;
+
+  static Future<bool> openInMap(Uri uri) =>
+      launchUrl(uri, mode: LaunchMode.externalApplication);
+
+  static Future<Coordinates> currentCoordinates() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      throw const ApiException('휴대폰의 위치 서비스를 켜고 다시 시도해주세요.');
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied) {
+      throw const ApiException('중간 지점을 찾으려면 위치 권한이 필요해요.');
+    }
+    if (permission == LocationPermission.deniedForever) {
+      throw const ApiException('휴대폰 설정에서 Daon의 위치 권한을 허용해주세요.');
+    }
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+      return (latitude: position.latitude, longitude: position.longitude);
+    } on Exception {
+      throw const ApiException('현재 위치를 가져오지 못했어요. 잠시 후 다시 시도해주세요.');
+    }
+  }
 
   @override
   State<DateRecommendationScreen> createState() =>
@@ -17,297 +65,216 @@ class DateRecommendationScreen extends StatefulWidget {
 }
 
 class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
-  // 위치기반 데이트 장소 데이터
-  List<Map<String, dynamic>> _dateSpots = [];
-  bool _isLoading = false;
-  String? _errorMsg;
-  bool _hasRequested = false; // 버튼 클릭 여부
-  List<Map<String, dynamic>> _partners = [];
-  bool _isPartnerLoading = false;
+  late final DaonApi _api = widget.api ?? DaonApi();
+  List<DateSpot>? _spots;
+  DatePartner? _partner;
+  String? _error;
+  bool _loading = false;
 
-  // 3단계 상대방 목록 불러오기
-  Future<void> _fetchDatePartners() async {
+  Future<void> _recommend() async {
+    if (_loading) return;
+    final met =
+        MediaQuery.disableAnimationsOf(context)
+            ? Future<void>.value()
+            : Future<void>.delayed(MiddlePointStage.arrival);
     setState(() {
-      _isPartnerLoading = true;
-      _errorMsg = null;
-      _partners = [];
+      _loading = true;
+      _error = null;
     });
     try {
-      final int myUserId = await _getMyUserId();
-      final url = '${AppConfig.serverUrl}/date-partners/$myUserId';
-      final response = await http.get(
-        Uri.parse(url),
-        headers: await ApiAuth.headers(json: false),
+      final partners = await _api.datePartners();
+      if (!mounted) return;
+      if (partners.isEmpty) {
+        throw const ApiException('아직 데이트 단계까지 간 상대가 없어요. 통화내역에서 서로 동의하면 추천받을 수 있어요.');
+      }
+      final partner =
+          partners.length == 1 ? partners.single : await _choose(partners);
+      if (partner == null || !mounted) return;
+      final latitude = partner.latitude;
+      final longitude = partner.longitude;
+      if (latitude == null || longitude == null) {
+        throw ApiException('${partner.nickname}님의 위치가 없어 중간 지점을 찾을 수 없어요.');
+      }
+      final mine = await widget.locate();
+      final spots = await _api.dateSpots(
+        (mine.latitude + latitude) / 2,
+        (mine.longitude + longitude) / 2,
       );
-      if (response.statusCode == 200) {
-        final data = jsonDecode(utf8.decode(response.bodyBytes));
+      // 금방 찾았어도 두 사람이 장소로 들어가는 장면은 끝까지 보여 준다
+      await met;
+      if (!mounted) return;
+      setState(() {
+        _partner = partner;
+        _spots = spots;
+      });
+    } on ApiException catch (error) {
+      if (mounted) {
         setState(() {
-          _partners = List<Map<String, dynamic>>.from(data['partners']);
-          _isPartnerLoading = false;
-        });
-      } else {
-        setState(() {
-          _errorMsg = '상대방 목록 불러오기 실패';
-          _isPartnerLoading = false;
+          _spots = null;
+          _error = error.message;
         });
       }
-    } catch (e) {
-      setState(() {
-        _errorMsg = '상대방 목록 오류: $e';
-        _isPartnerLoading = false;
-      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
-  // 내 userId 가져오는 함수 (예시, 실제 구현에 맞게 수정)
-  Future<int> _getMyUserId() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt('user_id') ?? -1;
-  }
-
-  // 중간값 위치로 데이트 장소 추천
-  Future<void> _fetchDateSpotsAt(double lat, double lng) async {
-    setState(() {
-      _isLoading = true;
-      _errorMsg = null;
-      _dateSpots = [];
-    });
-
-    try {
-      final url = Uri.parse(
-        '${AppConfig.serverUrl}/api/date-spots',
-      ).replace(queryParameters: {'lat': '$lat', 'lng': '$lng', 'rows': '30'});
-
-      final response = await http.get(
-        url,
-        headers: await ApiAuth.headers(json: false),
-      );
-      if (response.statusCode == 200) {
-        final document = xml.XmlDocument.parse(utf8.decode(response.bodyBytes));
-        final items = document.findAllElements('item');
-        final spots =
-            items.map((item) {
-              return {
-                'title': item.getElement('title')?.text ?? '',
-                'description': item.getElement('addr1')?.text ?? '',
-                'location': item.getElement('addr1')?.text ?? '',
-                'rating': 4.5,
-                'tags': ['데이트', '맛집'],
-                'imageUrl': item.getElement('firstimage')?.text ?? '',
-              };
-            }).toList();
-        setState(() {
-          _dateSpots = List<Map<String, dynamic>>.from(spots);
-          _isLoading = false;
-        });
-      } else {
-        setState(() {
-          _errorMsg = '추천 장소 불러오기 실패';
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      setState(() {
-        _errorMsg = '추천 장소 오류: $e';
-        _isLoading = false;
-      });
-    }
-  }
-
-  // 1. 버튼 클릭 핸들러 (이 함수가 반드시 있어야 함)
-  Future<void> _onRecommendButtonPressed() async {
-    setState(() {
-      _isPartnerLoading = true;
-      _errorMsg = null;
-      _hasRequested = false;
-      _dateSpots = [];
-    });
-
-    // 1. 3단계 상대방 목록 불러오기
-    await _fetchDatePartners();
-
-    setState(() {
-      _isPartnerLoading = false;
-    });
-
-    if (_partners.isEmpty) {
-      setState(() {
-        _errorMsg = '3단계까지 간 상대방이 없습니다.';
-        _hasRequested = true;
-      });
-      return;
-    }
-
-    // 2. 상대방 선택 다이얼로그
-    final selected = await showDialog<Map<String, dynamic>>(
+  Future<DatePartner?> _choose(List<DatePartner> partners) {
+    return showDialog<DatePartner>(
       context: context,
-      builder: (context) {
-        return SimpleDialog(
-          title: const Text('상대방 선택'),
-          children:
-              _partners.map((partner) {
-                return SimpleDialogOption(
+      builder:
+          (context) => SimpleDialog(
+            title: const Text('상대방 선택'),
+            children: [
+              for (final partner in partners)
+                SimpleDialogOption(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 10,
+                  ),
                   onPressed: () => Navigator.pop(context, partner),
                   child: Row(
                     children: [
-                      CircleAvatar(
-                        backgroundImage:
-                            partner['profile_image'] != null
-                                ? NetworkImage(
-                                  '${AppConfig.serverUrl}/user-profile/${partner['partner_id']}',
-                                  headers: ApiAuth.imageHeaders(),
-                                )
-                                : null,
-                        child:
-                            partner['profile_image'] == null
-                                ? const Icon(Icons.person)
-                                : null,
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        '${partner['nickname'] ?? '닉네임 없음'} (ID: ${partner['partner_id']})',
+                      ProfileAvatar(userId: partner.id, size: 44),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          partner.nickname,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
                       ),
                     ],
                   ),
-                );
-              }).toList(),
-        );
-      },
+                ),
+            ],
+          ),
     );
+  }
 
-    if (selected == null) {
-      setState(() {
-        _errorMsg = '상대방을 선택해주세요.';
-        _hasRequested = true;
-      });
-      return;
+  Future<void> _openMap(DateSpot spot) async {
+    var opened = false;
+    try {
+      opened = await widget.openMap(spot.mapUri);
+    } catch (_) {
+      // 아래에서 안내한다
     }
-
-
-    // 3. 내 위치 받아오기
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        setState(() {
-          _errorMsg = '위치 권한이 필요합니다.';
-          _hasRequested = true;
-        });
-        return;
-      }
-    }
-    if (permission == LocationPermission.deniedForever) {
-      setState(() {
-        _errorMsg = '위치 권한이 영구적으로 거부되었습니다. 설정에서 권한을 허용해주세요.';
-        _hasRequested = true;
-      });
-      return;
-    }
-
-    Position myPosition = await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
-    );
-
-    // 4. 중간값 계산
-    double myLat = myPosition.latitude;
-    double myLng = myPosition.longitude;
-    double partnerLat =
-        selected['latitude'] is String
-            ? double.tryParse(selected['latitude']) ?? 0
-            : (selected['latitude'] ?? 0);
-    double partnerLng =
-        selected['longitude'] is String
-            ? double.tryParse(selected['longitude']) ?? 0
-            : (selected['longitude'] ?? 0);
-
-
-    double midLat = (myLat + partnerLat) / 2;
-    double midLng = (myLng + partnerLng) / 2;
-
-
-    // 5. 중간값 위치로 데이트 장소 추천
-    await _fetchDateSpotsAt(midLat, midLng);
-
-    setState(() {
-      _hasRequested = true;
-    });
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('지도를 열지 못했어요.')));
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // "데이트장소 추천" 버튼
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _onRecommendButtonPressed,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
+    final spots = _spots;
+    return TabPage(
+      title: '데이트 장소',
+      trailing:
+          spots == null || _loading
+              ? null
+              : TextButton.icon(
+                onPressed: _recommend,
+                icon: const Icon(Icons.refresh_rounded, size: 22),
+                label: const Text('다시 추천'),
+              ),
+      child:
+          _loading || spots == null
+              ? _buildIntro()
+              : spots.isEmpty
+              ? const StateMessage(
+                icon: Icons.location_off_outlined,
+                title: '가까운 추천 장소가 없어요',
+                description: '두 사람의 중간 지점에서 5km 안에 등록된 음식점이 없어요.',
+              )
+              : ListView.separated(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                itemCount: spots.length + 1,
+                separatorBuilder: (_, _) => const SizedBox(height: 14),
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        '${_partner?.nickname ?? '상대방'}님과 나의 중간 지점에서 가까운 곳이에요.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    );
+                  }
+                  final spot = spots[index - 1];
+                  return Appear.rise(
+                    order: index - 1,
+                    child: DatePlaceCard(
+                      spot: spot,
+                      onOpenMap: () => _openMap(spot),
+                    ),
+                  );
+                },
+              ),
+    );
+  }
+
+  Widget _buildIntro() {
+    return Column(
+      children: [
+        Expanded(
+          child:
+              _loading || _error == null
+                  ? _MiddlePoint(searching: _loading)
+                  : StateMessage(
+                    icon: Icons.info_outline_rounded,
+                    title: '아직 추천할 수 없어요',
+                    description: _error!,
                   ),
-                ),
-                child: const Text(
-                  '데이트장소 추천',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: SizedBox(
+            width: double.infinity,
+            child: BusyButton(
+              label: '데이트장소 추천',
+              icon: Icons.location_on_rounded,
+              busy: _loading,
+              onPressed: _recommend,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 두 사람 사이의 식당을 찾아 준다는 안내. 찾는 동안 두 사람이 가운데로 걸어온다.
+class _MiddlePoint extends StatelessWidget {
+  const _MiddlePoint({required this.searching});
+
+  final bool searching;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          children: [
+            MiddlePointStage(searching: searching),
+            const SizedBox(height: 20),
+            Text(
+              '두 사람의 중간에서\n만날 곳을 찾아드려요',
+              textAlign: TextAlign.center,
+              style: text.headlineSmall,
+            ),
+            const SizedBox(height: 6),
+            Semantics(
+              liveRegion: searching,
+              child: Text(
+                searching
+                    ? '두 사람의 가운데를 찾고 있어요'
+                    : '내 위치와 상대 위치의 가운데에서 가까운 맛집을 추천해요',
+                textAlign: TextAlign.center,
+                style: text.bodySmall,
               ),
             ),
-            const SizedBox(height: 20),
-
-            if (_isPartnerLoading)
-              const Expanded(child: Center(child: CircularProgressIndicator()))
-            else if (_hasRequested)
-              Expanded(
-                child:
-                    _isLoading
-                        ? const Center(child: CircularProgressIndicator())
-                        : _errorMsg != null
-                        ? Center(child: Text(_errorMsg!))
-                        : _dateSpots.isEmpty
-                        ? const Center(child: Text('추천 장소가 없습니다.'))
-                        : ListView.builder(
-                          itemCount: _dateSpots.length,
-                          itemBuilder: (context, index) {
-                            final spot = _dateSpots[index];
-                            return DatePlaceCard(
-                              title: spot['title'],
-                              description: spot['description'],
-                              location: spot['location'],
-                              rating: spot['rating'],
-                              tags: List<String>.from(spot['tags']),
-                              imageUrl: spot['imageUrl'],
-                            );
-                          },
-                        ),
-              )
-            else
-              const Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.search, size: 80, color: AppColors.grey),
-                      SizedBox(height: 16),
-                      Text(
-                        '버튼을 눌러 내 주변 데이트 장소를 추천받아보세요.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: AppColors.darkGrey,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
           ],
         ),
       ),
@@ -316,151 +283,88 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
 }
 
 class DatePlaceCard extends StatelessWidget {
-  final String title;
-  final String description;
-  final String location;
-  final double rating;
-  final List<String> tags;
-  final String imageUrl;
+  const DatePlaceCard({super.key, required this.spot, required this.onOpenMap});
 
-  const DatePlaceCard({
-    Key? key,
-    required this.title,
-    required this.description,
-    required this.location,
-    required this.rating,
-    required this.tags,
-    required this.imageUrl,
-  }) : super(key: key);
+  final DateSpot spot;
+  final VoidCallback onOpenMap;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      elevation: 3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+    final text = Theme.of(context).textTheme;
+    final image = spot.imageUrl;
+    const placeholder = ColoredBox(
+      color: Color(0xFFFFD4E0),
+      child: Center(
+        child: Icon(Icons.restaurant_rounded, size: 56, color: Colors.white),
+      ),
+    );
+    return SoftCard(
+      padding: EdgeInsets.zero,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 이미지 부분
-          ClipRRect(
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(15),
-              topRight: Radius.circular(15),
-            ),
+          AspectRatio(
+            aspectRatio: 1,
             child: Stack(
+              fit: StackFit.expand,
               children: [
-                Container(
-                  width: double.infinity,
-                  height: 150,
-                  color: AppColors.lightGrey,
-                  child: Center(
-                    child: Icon(Icons.image, size: 50, color: Colors.grey[400]),
+                if (image == null)
+                  placeholder
+                else
+                  Image.network(
+                    image,
+                    fit: BoxFit.cover,
+                    excludeFromSemantics: true,
+                    errorBuilder: (_, _, _) => placeholder,
+                    loadingBuilder:
+                        (_, child, progress) =>
+                            progress == null ? child : placeholder,
                   ),
-                ),
-                Positioned(
-                  top: 10,
-                  right: 10,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.star, color: Colors.amber, size: 16),
-                        const SizedBox(width: 4),
-                        Text(
-                          rating.toString(),
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
+                const Align(
+                  alignment: Alignment.bottomCenter,
+                  child: WaveEdge(),
                 ),
               ],
             ),
           ),
-
-          // 내용 부분
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  spot.title,
+                  style: text.titleLarge?.copyWith(fontSize: 21),
                 ),
-                const SizedBox(height: 8),
-                Row(
+                if (spot.address.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(spot.address, style: text.bodySmall),
+                ],
+                const SizedBox(height: 14),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 10,
                   children: [
-                    const Icon(
-                      Icons.location_on,
-                      color: AppColors.darkGrey,
-                      size: 16,
+                    const Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: [Tag('#데이트'), Tag('#맛집')],
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      location,
-                      style: const TextStyle(color: AppColors.darkGrey),
+                    Squish(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(64, 46),
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          textStyle: text.labelLarge?.copyWith(fontSize: 15),
+                        ),
+                        onPressed: onOpenMap,
+                        icon: const Icon(Icons.location_on_rounded, size: 20),
+                        label: const Text('위치 보기'),
+                      ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 8),
-                Text(description, style: const TextStyle(fontSize: 14)),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children:
-                      tags.map((tag) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            '#$tag',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      // 상세 페이지로 이동하거나 지도 앱 연동
-                    },
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                    ),
-                    child: const Text('위치 보기'),
-                  ),
                 ),
               ],
             ),

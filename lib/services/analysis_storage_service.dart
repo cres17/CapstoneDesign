@@ -18,6 +18,19 @@ class AnalysisStorageService {
   Future<List<Map<String, dynamic>>> loadAnalyses() async =>
       CallRecords.settle(await _read(await _getFile()), DateTime.now());
 
+  /// 발화자 중 누가 나인지 기록한다.
+  Future<void> setMySpeaker(Map<String, dynamic> record, String speaker) async {
+    final file = await _getFile();
+    final records = await _read(file);
+    for (final saved in records) {
+      if (saved['partner'] == record['partner'] &&
+          saved['date'] == record['date']) {
+        saved['mySpeaker'] = speaker;
+      }
+    }
+    await file.writeAsString(jsonEncode(records));
+  }
+
   Future<void> clear() async {
     final file = await _getFile();
     if (await file.exists()) {

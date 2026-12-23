@@ -1,11 +1,11 @@
 {
-    "name": "capstone_porj",
-    "short_name": "capstone_porj",
+    "name": "Daon",
+    "short_name": "Daon",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#7A35B5",
+    "theme_color": "#7A35B5",
+    "description": "대화로 시작하는 블라인드 소개팅",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

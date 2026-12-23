@@ -150,3 +150,28 @@ test('외부 API 키가 없으면 AI 중계 API는 외부 호출 없이 503', as
   const stt = await h.request(srv.baseUrl, 'POST', '/api/analysis', { token: aliceToken, body: { conversation: 'A: 안녕' } });
   assert.equal(stt.status, 503);
 });
+
+test('채팅방 목록에 마지막 메시지가 있고, 최근에 이야기한 방이 먼저 온다', async () => {
+  const [quiet] = await conn.query(
+    "INSERT INTO chat_rooms (user1_id, user2_id, created_at) VALUES (?, ?, '2026-12-20 10:00:00')",
+    [alice, bob]
+  );
+  const [busy] = await conn.query(
+    "INSERT INTO chat_rooms (user1_id, user2_id, created_at) VALUES (?, ?, '2026-12-01 10:00:00')",
+    [carol, alice]
+  );
+  // 같은 초에 저장된 메시지는 나중에 넣은 것이 마지막이다
+  for (const text of ['먼저', '나중']) {
+    await conn.query(
+      "INSERT INTO chat_messages (room_id, sender_id, message, created_at) VALUES (?, ?, ?, '2026-12-21 10:00:00')",
+      [busy.insertId, carol, text]
+    );
+  }
+  const res = await h.request(srv.baseUrl, 'GET', `/chat-rooms/${alice}`, { token: aliceToken });
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    res.json.rooms.map((room) => [room.id, room.last_message]),
+    [[busy.insertId, '나중'], [quiet.insertId, null]],
+    '참여하지 않은 방과 그 메시지는 나오지 않는다'
+  );
+});

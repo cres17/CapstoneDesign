@@ -727,10 +727,17 @@ app.get('/chat-rooms/:userId', requireAuth, requireSelf, async (req, res) => {
   if (!userId) return res.status(400).json({ error: 'userId 필요' });
   try {
     const [rows] = await db.query(
-      `SELECT id, user1_id, user2_id, created_at
-       FROM chat_rooms
-       WHERE user1_id = ? OR user2_id = ?
-       ORDER BY created_at DESC`,
+      `SELECT r.id, r.user1_id, r.user2_id, r.created_at,
+              m.message AS last_message, m.created_at AS last_message_at
+       FROM chat_rooms r
+       LEFT JOIN chat_messages m ON m.id = (
+         SELECT id FROM chat_messages
+         WHERE room_id = r.id
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1
+       )
+       WHERE r.user1_id = ? OR r.user2_id = ?
+       ORDER BY COALESCE(m.created_at, r.created_at) DESC, r.id DESC`,
       [userId, userId]
     );
     res.json({ rooms: rows });
@@ -896,35 +903,42 @@ const ANALYSIS_PROMPT = `너는 대화 분석 전문가이자 화용언어학자
 
 각 항목마다 발화자 A와 B의 발화를 평가해줘.
 각 항목에서 “잘 드러난 부분”과 “아쉬운 부분”을 구체적 발화 예시를 포함하여 JSON 형식으로만 응답해줘.
+“대표 발화”에는 그 평가를 가장 잘 보여 주는 해당 발화자의 문장 하나를 대화에서 글자 그대로 옮겨 줘.
 설명 없이 아래의 JSON 포맷을 그대로 따라줘.
 
 {
   "주제탐색": {
     "A": {
+      "대표 발화": "...",
       "잘 드러난 부분": "...",
       "아쉬운 부분": "..."
     },
     "B": {
+      "대표 발화": "...",
       "잘 드러난 부분": "...",
       "아쉬운 부분": "..."
     }
   },
   "자아노출": {
     "A": {
+      "대표 발화": "...",
       "잘 드러난 부분": "...",
       "아쉬운 부분": "..."
     },
     "B": {
+      "대표 발화": "...",
       "잘 드러난 부분": "...",
       "아쉬운 부분": "..."
     }
   },
   "경청협력": {
     "A": {
+      "대표 발화": "...",
       "잘 드러난 부분": "...",
       "아쉬운 부분": "..."
     },
     "B": {
+      "대표 발화": "...",
       "잘 드러난 부분": "...",
       "아쉬운 부분": "..."
     }

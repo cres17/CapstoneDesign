@@ -1,309 +1,364 @@
 import 'package:flutter/material.dart';
-import 'package:capstone_porj/services/nickname_service.dart';
-import '../../constants/app_colors.dart';
-import '../../services/prediction_storage_service.dart';
-import '../../widgets/failed_call_card.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:capstone_porj/providers/analysis_prediction_provider.dart';
+
+import '../../constants/app_colors.dart';
+import '../../constants/app_theme.dart';
+import '../../providers/analysis_prediction_provider.dart';
+import '../../services/nickname_service.dart';
+import '../../services/prediction_storage_service.dart';
+import '../../utils/date_label.dart';
+import '../../widgets/confirm_dialog.dart';
+import '../../widgets/hearts.dart';
+import '../../widgets/soft/soft_panel.dart';
+import '../../widgets/state_message.dart';
+import '../call_history_screen.dart' show NicknameLoader;
 
 class PredictionScreen extends StatefulWidget {
-  const PredictionScreen({Key? key}) : super(key: key);
+  const PredictionScreen({
+    super.key,
+    this.loadNicknames = NicknameService.load,
+  });
+
+  final NicknameLoader loadNicknames;
 
   @override
   State<PredictionScreen> createState() => _PredictionScreenState();
 }
 
 class _PredictionScreenState extends State<PredictionScreen> {
-  List<Map<String, dynamic>> _predictionData = [];
-  bool _isLoading = true;
-  Map<String, String> _userIdToNickname = {}; // userId → 닉네임 매핑
   late final AnalysisPredictionProvider _results;
+  List<Map<String, dynamic>>? _records;
+  Map<String, String> _nicknames = {};
+  int _selected = 0;
 
   @override
   void initState() {
     super.initState();
     // 분석이나 예측이 끝나면 통화 쪽에서 알려 준다
-    _results = context.read<AnalysisPredictionProvider>()..addListener(_loadPredictions);
-    _loadPredictions();
+    _results = context.read<AnalysisPredictionProvider>()..addListener(_load);
+    _load();
   }
 
   @override
   void dispose() {
-    _results.removeListener(_loadPredictions);
+    _results.removeListener(_load);
     super.dispose();
   }
 
-  Future<void> _loadPredictions() async {
-    final data = await PredictionStorageService.loadPredictions();
-    final userIds = data.map((e) => e['partner'].toString()).toSet();
-    final nicknameMap = await NicknameService.load(userIds);
+  Future<void> _load() async {
+    final records = await PredictionStorageService.loadPredictions();
+    final nicknames = await widget.loadNicknames(
+      records.map((record) => '${record['partner']}'),
+    );
     if (!mounted) return;
-
     setState(() {
-      _predictionData = data;
-      _userIdToNickname = nicknameMap;
-      _isLoading = false;
+      // 새 결과가 맨 앞에 추가되면 그 결과를 보여 준다
+      if (records.length != _records?.length) _selected = 0;
+      _records = records;
+      _nicknames = nicknames;
     });
   }
 
-  // 예측 데이터 전체 삭제 함수
-  Future<void> _clearPredictionData() async {
+  Future<void> _clear() async {
+    final confirmed = await confirmDelete(
+      context,
+      title: '예측 결과를 모두 지울까요?',
+      message: '이 휴대폰에 저장된 호감도 예측 결과가 지워지고 되돌릴 수 없어요.',
+    );
+    if (!confirmed) return;
     await PredictionStorageService.clear();
     _results.notifyUpdate();
   }
 
+  String _nameOf(Map<String, dynamic> record) =>
+      _nicknames['${record['partner']}'] ?? NicknameService.unknown;
+
+  static int? _scoreOf(Map<String, dynamic> record) =>
+      int.tryParse('${record['result']}');
+
   @override
   Widget build(BuildContext context) {
+    final records = _records;
+    if (records == null || records.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('호감도 예측')),
+        body:
+            records == null
+                ? const Center(child: CircularProgressIndicator())
+                : const StateMessage(
+                  icon: Icons.favorite_border_rounded,
+                  title: '아직 예측 결과가 없어요',
+                  description: '통화를 마치면 대화를 바탕으로 호감도를 예측해드려요.',
+                ),
+      );
+    }
+    final current = records[_selected];
+    final score = _scoreOf(current);
+    final text = Theme.of(context).textTheme;
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
         title: const Text('호감도 예측'),
-        centerTitle: true,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.delete),
-            tooltip: '예측 데이터 전체 삭제',
-            onPressed: _clearPredictionData,
-          ),
+          if (score != null && score != HeartGauge.baseline)
+            Padding(
+              padding: const EdgeInsets.only(right: 20),
+              child: _TrendBadge(rising: score > HeartGauge.baseline),
+            ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child:
-            _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : _predictionData.isEmpty
-                ? const Center(child: Text('예측 결과가 없습니다.'))
-                : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // 예측중 카드
-                    if (_predictionData.any((a) => a['isProcessing'] == true))
-                      Card(
-                        color: Colors.grey[200],
-                        margin: const EdgeInsets.only(bottom: 16),
-                        elevation: 2,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        child: ListTile(
-                          leading: const CircularProgressIndicator(),
-                          title: const Text(
-                            '최근 대화 예측중...',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: const Text('예측이 완료되면 자동으로 결과가 표시됩니다.'),
-                        ),
-                      ),
-                    // 기존 예측 카드 리스트
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount:
-                            _predictionData
-                                .where((a) => a['isProcessing'] != true)
-                                .length,
-                        itemBuilder: (context, index) {
-                          final filtered =
-                              _predictionData
-                                  .where((a) => a['isProcessing'] != true)
-                                  .toList();
-                          final prediction = filtered[index];
-                          final partnerId = prediction['partner'].toString();
-                          final partnerNickname =
-                              _userIdToNickname[partnerId] ?? NicknameService.unknown;
-                          if (prediction['failed'] == true) {
-                            return FailedCallCard(
-                              partner: partnerNickname,
-                              message: '${prediction['message']}',
-                            );
-                          }
-                          return PredictionCard(
-                            partner: partnerNickname,
-                            result: prediction['result'],
-                            date: prediction['date'],
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+      body: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          WavePanel(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
+              child: _CurrentResult(
+                name: _nameOf(current),
+                record: current,
+                score: score,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 12, 0),
+            child: Row(
+              children: [
+                Expanded(child: Text('지난 결과', style: text.titleMedium)),
+                IconButton(
+                  tooltip: '예측 결과 모두 지우기',
+                  color: AppColors.sub,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  onPressed: _clear,
                 ),
+              ],
+            ),
+          ),
+          if (records.length == 1)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+              child: Text('다음 통화부터 여기에 쌓여요.', style: text.bodySmall),
+            ),
+          for (var i = 0; i < records.length; i++)
+            if (i != _selected)
+              _PastResult(
+                name: _nameOf(records[i]),
+                record: records[i],
+                score: _scoreOf(records[i]),
+                onTap: () => setState(() => _selected = i),
+              ),
+          const SizedBox(height: 32),
+        ],
       ),
     );
   }
 }
 
-class PredictionCard extends StatelessWidget {
-  final String date;
-  final String partner;
-  final String result;
+class _TrendBadge extends StatelessWidget {
+  const _TrendBadge({required this.rising});
 
-  const PredictionCard({
-    Key? key,
-    required this.date,
-    required this.partner,
-    required this.result,
-  }) : super(key: key);
+  final bool rising;
 
-  String get formattedDate {
-    try {
-      final dt = DateTime.parse(date).toLocal();
-      return DateFormat('yyyy-MM-dd HH:mm').format(dt);
-    } catch (_) {
-      return date;
-    }
-  }
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(10, 6, 14, 6),
+    decoration: ShapeDecoration(
+      color: rising ? AppColors.rose : AppColors.primary,
+      shape: const StadiumBorder(),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          rising ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+          size: 18,
+          color: Colors.white,
+        ),
+        const SizedBox(width: 4),
+        Text(
+          rising ? '상승' : '하락',
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _CurrentResult extends StatelessWidget {
+  const _CurrentResult({
+    required this.name,
+    required this.record,
+    required this.score,
+  });
+
+  final String name;
+  final Map<String, dynamic> record;
+  final int? score;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        showDialog(
-          context: context,
-          builder:
-              (context) => Dialog(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(28.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '$partner님과의 호감도 예측',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '날짜: $formattedDate',
-                        style: const TextStyle(color: Colors.grey),
-                      ),
-                      const SizedBox(height: 24),
-                      Container(
-                        width: 120,
-                        height: 120,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            colors: [AppColors.primary, AppColors.secondary],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.primary.withOpacity(0.2),
-                              blurRadius: 12,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Text(
-                                '',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 16,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '호감 지수',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 2,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                '$result',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 36,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 2,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          child: const Text('닫기'),
-                          onPressed: () => Navigator.pop(context),
-                        ),
-                      ),
-                    ],
+    final text = Theme.of(context).textTheme;
+    final score = this.score;
+    final processing = record['isProcessing'] == true;
+    final outcome =
+        processing
+            ? '예측하고 있어요'
+            : score == null
+            ? '예측하지 못했어요'
+            : score > HeartGauge.baseline
+            ? '호감이 올랐어요!'
+            : score < HeartGauge.baseline
+            ? '호감이 내려갔어요'
+            : '호감이 그대로예요';
+    return Column(
+      children: [
+        Text(
+          '$name님과의 대화,\n$outcome',
+          textAlign: TextAlign.center,
+          style: text.headlineSmall?.copyWith(fontSize: 25),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          momentLabel(DateTime.tryParse('${record['date']}')),
+          style: text.bodySmall,
+        ),
+        const SizedBox(height: 26),
+        if (score != null) ...[
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              HeartGauge(score: score),
+              if (score > HeartGauge.baseline) ...const [
+                Positioned(
+                  top: -14,
+                  right: 26,
+                  child: MiniHeart(
+                    size: 26,
+                    color: AppColors.pinkSoft,
+                    angle: 0.2,
                   ),
                 ),
-              ),
-        );
-      },
-      child: Card(
-        margin: const EdgeInsets.only(bottom: 16),
-        elevation: 3,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 18),
+                Positioned(
+                  top: 22,
+                  right: 4,
+                  child: MiniHeart(
+                    size: 15,
+                    color: Color(0xFFFFC1D4),
+                    angle: -0.12,
+                  ),
+                ),
+                Positioned(
+                  top: -8,
+                  left: 32,
+                  child: MiniHeart(
+                    size: 17,
+                    color: Color(0xFFFFC1D4),
+                    angle: -0.25,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 22),
+          Text(
+            '대화 내용만으로 예측한 점수예요. 실제 마음과 다를 수 있어요.',
+            textAlign: TextAlign.center,
+            style: text.bodySmall?.copyWith(fontSize: 13.5),
+          ),
+        ] else if (processing)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: CircularProgressIndicator(color: AppColors.pink),
+          )
+        else
+          Text(
+            '${record['message'] ?? '결과를 만들지 못했어요.'}',
+            textAlign: TextAlign.center,
+            style: text.bodyMedium,
+          ),
+      ],
+    );
+  }
+}
+
+class _PastResult extends StatelessWidget {
+  const _PastResult({
+    required this.name,
+    required this.record,
+    required this.score,
+    required this.onTap,
+  });
+
+  final String name;
+  final Map<String, dynamic> record;
+  final int? score;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final score = this.score;
+    final change = (score ?? HeartGauge.baseline) - HeartGauge.baseline;
+    final note =
+        record['isProcessing'] == true
+            ? '예측 중'
+            : score == null
+            ? '예측 실패'
+            : change > 0
+            ? '$change 올랐어요'
+            : change < 0
+            ? '${-change} 내렸어요'
+            : '그대로예요';
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: AppColors.line)),
+          ),
           child: Row(
             children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: [AppColors.primary, AppColors.secondary],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    '$result',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 18),
+              MiniHeart(size: 44, level: (score ?? 0) / 100, live: true),
+              const SizedBox(width: 15),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text('$name님', style: text.titleSmall),
                     Text(
-                      partner,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '소개팅 호감 지수',
-                      style: TextStyle(color: Colors.grey[600], fontSize: 14),
+                      dayLabel(DateTime.tryParse('${record['date']}')),
+                      style: text.bodySmall,
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
-                formattedDate,
-                style: TextStyle(color: Colors.grey[500], fontSize: 13),
+                note,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: change > 0 ? AppColors.rose : AppColors.sub,
+                ),
               ),
+              if (score != null) ...[
+                const SizedBox(width: 16),
+                Text(
+                  '$score',
+                  style: const TextStyle(
+                    fontFamily: AppTheme.numberFamily,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.deepPurple,
+                  ),
+                ),
+              ],
             ],
           ),
         ),

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png" alt="CapstoneDesign 앱 아이콘" width="124">
+  <img src="ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png" alt="Daon 앱 아이콘" width="124">
 </p>
 
-<h1 align="center">다온</h1>
+<h1 align="center">Daon</h1>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Flutter-02569B?style=flat&amp;logoColor=white&amp;logo=flutter" alt="Flutter" height="20">
@@ -33,7 +33,7 @@
 
 </div>
 
-Flutter 웹 빌드에서 촬영한 화면입니다. 로그인 이후의 매칭·통화·채팅 화면은 Node 서버와 MySQL이 연결된 환경에서 사용할 수 있습니다.
+위 그림은 디자인을 정리하기 전 Flutter 웹 빌드에서 촬영한 것입니다. 지금 화면은 `app-test` 워크플로 결과의 `daon-screenshots`에서 볼 수 있습니다. 로그인 이후의 매칭·통화·채팅 화면은 Node 서버와 MySQL이 연결된 환경에서 사용할 수 있습니다.
 
 ## 구조
 
@@ -84,7 +84,7 @@ Flutter 웹 빌드에서 촬영한 화면입니다. 로그인 이후의 매칭·
 
 AAC 녹음을 한국어 대화문으로 변환한 뒤, 다음 두 결과를 따로 요청합니다.
 
-- **대화 피드백** — 주제 탐색, 자아 노출, 경청과 협력적 반응을 화자별로 분석합니다. 각 항목의 잘 드러난 부분과 아쉬운 부분을 JSON으로 받아 화면에 표시합니다.
+- **대화 피드백** — 주제 탐색, 자아 노출, 경청과 협력적 반응을 화자별로 분석합니다. 각 항목의 대표 발화, 잘 드러난 부분, 아쉬운 부분을 JSON으로 받습니다. 대표 발화는 대화문에 실제로 있는 문장일 때만 화면에 표시합니다.
 - **호감도 예측** — 대화문과 성별을 모델 서버에 전달해 점수를 얻습니다. 앱에서는 점수에 100을 곱해 호감 지수로 표시합니다.
 
 대화 피드백은 앱 문서 디렉터리의 `analysis_results.json`에, 호감도 기록은 SharedPreferences에 저장합니다. 분석 결과를 서버 DB에 쌓는 구조는 아닙니다.

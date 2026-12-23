@@ -29,8 +29,21 @@ jobs:
           flutter-version: '3.29.3'
           channel: stable
           cache: true
-      - run: flutter pub get --enforce-lockfile
+      - run: flutter pub get
       # 기존 코드의 info(사용 중단 예정 API 등)는 알림만 하고, warning과 error는 실패로 본다
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build apk --debug
+      - name: 화면 그림 남기기
+        if: ${{ !cancelled() }}
+        run: flutter test --update-goldens --dart-define=SCREENSHOTS=true test/screenshots
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: daon-screenshots
+          path: test/screenshots/shots/*.png
+          if-no-files-found: ignore
+      # pub get은 필요하면 lock 파일을 고친다. 커밋한 파일과 다르면 필요한 변경을 보여 주고 실패한다
+      - name: pubspec.lock이 최신인지 확인
+        if: ${{ !cancelled() }}
+        run: git diff --exit-code pubspec.lock

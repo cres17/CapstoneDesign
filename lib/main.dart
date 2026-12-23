@@ -24,18 +24,18 @@ void main() async {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({Key? key}) : super(key: key);
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '다온',
+      title: 'Daon',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
+      theme: AppTheme.light,
       home: const SplashScreen(),
       routes: {
         '/main': (context) => const MainScreen(),
-        '/analysis': (context) => AnalysisScreen(),
+        '/analysis': (context) => const AnalysisScreen(),
       },
     );
   }
