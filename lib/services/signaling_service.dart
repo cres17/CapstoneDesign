@@ -1,20 +1,25 @@
 import 'dart:async';
-import 'package:socket_io_client/socket_io_client.dart' as IO;
+
 import 'package:capstone_porj/services/api_auth.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
 
+import '../utils/app_log.dart';
+
+class SignalingException implements Exception {
+  const SignalingException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 통화 화면 하나의 Socket.IO 신호 교환과 WebRTC 연결.
+///
+/// 화면마다 새로 만들고, 화면을 닫을 때 [cleanUp]과 [disconnect]를 부른다.
 class SignalingService {
-  // 싱글톤 패턴
-  static final SignalingService _instance = SignalingService._internal();
-  factory SignalingService() => _instance;
-  SignalingService._internal();
-
-  // Socket.io 클라이언트
-  IO.Socket? socket;
-
-  // WebRTC 연결 관련 변수
-  Map<String, dynamic> configuration = {
+  static const Map<String, dynamic> _configuration = {
     'iceServers': [
       {'urls': 'stun:stun.l.google.com:19302'},
       {'urls': 'stun:stun1.l.google.com:19302'},
@@ -22,139 +27,80 @@ class SignalingService {
     ],
   };
 
-  RTCPeerConnection? peerConnection;
-  MediaStream? localStream;
-  MediaStream? remoteStream;
-  String? currentRoomId;
+  io.Socket? _socket;
+  RTCPeerConnection? _peer;
+  MediaStream? _localStream;
+  RTCSessionDescription? _pendingOffer;
+  String? _partnerId;
 
-  // 상태 업데이트 콜백
-  Function(RTCPeerConnectionState)? onConnectionStateChange;
-  Function(MediaStream)? onLocalStream;
-  Function(MediaStream)? onRemoteStream;
-  Function(String)? onCallEnded;
-  Function(String)? onIncomingCall;
+  // 상대의 ICE 후보는 원격 설명보다 먼저 올 수 있다. 그때까지 모아 두지 않으면 연결이 실패할 수 있다
+  bool _hasRemoteDescription = false;
+  final List<RTCIceCandidate> _pendingCandidates = [];
 
-  // 연결 상태
-  bool get isConnected => socket?.connected ?? false;
+  void Function(MediaStream stream)? onLocalStream;
+  void Function(MediaStream stream)? onRemoteStream;
+  void Function(RTCPeerConnectionState state)? onConnectionStateChange;
+  void Function(String callerId)? onIncomingCall;
+  void Function()? onCallEnded;
 
-  // 임시 offer 저장 변수 추가
-  RTCSessionDescription? pendingOffer;
-
-  // 소켓 서버에 연결
+  /// 서버에 연결하고 통화를 받을 수 있게 등록한다. 연결하지 못하면 [SignalingException].
   Future<void> connect(String serverUrl) async {
-    // 기존 소켓 연결이 있다면 해제
-    if (socket != null && socket!.connected) {
-      print('[SignalingService] 기존 소켓 연결 해제 시도');
-      socket?.disconnect();
-    }
-    // 기존 소켓 리스너 제거 (중복 리스너 방지)
-    socket?.clearListeners();
-
-    print('[SignalingService] 새로운 소켓 연결 시도: $serverUrl');
+    disconnect();
     // 서버는 연결 시 보낸 토큰으로 사용자를 확인한다
     final token = await ApiAuth.token();
-    socket = IO.io(
+    final socket = io.io(
       serverUrl,
-      IO.OptionBuilder()
+      io.OptionBuilder()
           .setTransports(['websocket'])
           .setAuth({'token': token ?? ''})
-          .disableAutoConnect() // autoConnect 비활성화 유지
+          .disableAutoConnect()
+          .enableForceNew()
           .build(),
     );
+    _socket = socket;
 
-    // 연결 이벤트 리스너 설정
-    socket?.on('connect', (_) async {
-      print('[SignalingService] 소켓 서버에 연결됨. 소켓 ID: ${socket?.id}');
-      final prefs = await SharedPreferences.getInstance();
-      final userId = prefs.getInt('user_id');
-      print(
-        '[SignalingService] SharedPreferences에서 user_id로 userId 읽음: $userId',
+    final connected = Completer<void>();
+    socket.on('connect', (_) {
+      // 잠시 끊겼다가 다시 연결되어도 등록한다
+      socket.emit('register');
+      if (!connected.isCompleted) connected.complete();
+    });
+    socket.on('connect_error', (error) {
+      appLog('[Signaling] 연결 오류');
+      if (connected.isCompleted) return;
+      connected.completeError(
+        SignalingException(
+          '$error'.contains('unauthorized')
+              ? '로그인이 만료되었습니다. 다시 로그인해주세요.'
+              : '서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.',
+        ),
       );
-      if (userId != null) {
-        print('[SignalingService] 사용자 등록 시도: $userId');
-        socket?.emit('register', userId.toString());
-      } else {
-        print('[SignalingService] 오류: userId가 없어 사용자 등록 불가');
-      }
     });
+    socket.on('incomingCall', _handleIncomingCall);
+    socket.on('callAnswered', _handleAnswer);
+    socket.on('ice-candidate', _handleCandidate);
+    socket.on('callEnded', (_) => onCallEnded?.call());
+    socket.connect();
 
-    // 연결 에러 리스너
-    socket?.on('connect_error', (err) {
-      print('[SignalingService] 소켓 연결 오류: $err');
-      // 필요시 연결 실패 처리 로직 추가
-    });
-
-    socket?.on('disconnect', (_) {
-      print('[SignalingService] 소켓 서버 연결 끊김');
-      // 필요시 연결 끊김 관련 상태 초기화 로직 추가
-    });
-
-    socket?.on('incomingCall', (data) async {
-      print('수신 통화: $data');
-      pendingOffer = RTCSessionDescription(
-        data['offer']['sdp'],
-        data['offer']['type'],
-      );
-      if (onIncomingCall != null) {
-        onIncomingCall!(data['caller']);
-      }
-
-      // 통화를 자동으로 수락할 경우:
-      // await _handleIncomingCall(data);
-    });
-
-    socket?.on('callAnswered', (data) async {
-      print('통화 수락됨: $data');
-      // answer 데이터 구조 확인 및 안전하게 접근
-      final answerData = data['answer'];
-      if (answerData != null &&
-          answerData['sdp'] != null &&
-          answerData['type'] != null) {
-        await _setRemoteDescription(answerData);
-      } else {
-        print('[SignalingService] 오류: 유효하지 않은 answer 데이터 수신');
-      }
-    });
-
-    socket?.on('ice-candidate', (data) async {
-      print('ICE 후보 수신: $data');
-      // candidate 데이터 구조 확인 및 안전하게 접근
-      final candidateData = data['candidate'];
-      if (candidateData != null &&
-          candidateData['candidate'] != null &&
-          candidateData['sdpMid'] != null &&
-          candidateData['sdpMLineIndex'] != null) {
-        await _addIceCandidate(candidateData);
-      } else {
-        print('[SignalingService] 오류: 유효하지 않은 ICE 후보 데이터 수신');
-      }
-    });
-
-    socket?.on('callEnded', (data) {
-      print('통화 종료됨: $data');
-      endCall(); // endCall 내부에서 _cleanUp 호출됨
-      if (onCallEnded != null && data['caller'] != null) {
-        onCallEnded!(data['caller']);
-      }
-    });
-
-    // 명시적으로 연결 시작
-    socket?.connect();
+    await connected.future.timeout(
+      const Duration(seconds: 10),
+      onTimeout:
+          () =>
+              throw const SignalingException(
+                '서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요.',
+              ),
+    );
   }
 
-  // 연결 해제 메서드 강화
   void disconnect() {
-    print('[SignalingService] 소켓 연결 해제 요청');
-    socket?.disconnect();
-    // 리스너도 정리
+    final socket = _socket;
+    _socket = null;
     socket?.clearListeners();
-    socket = null; // 소켓 참조 제거
-    print('[SignalingService] 소켓 연결 해제 완료');
+    socket?.dispose();
   }
 
-  // 로컬 미디어 스트림 생성
   Future<MediaStream> createLocalStream() async {
-    final Map<String, dynamic> mediaConstraints = {
+    final stream = await navigator.mediaDevices.getUserMedia({
       'audio': true,
       'video': {
         'mandatory': {
@@ -165,362 +111,192 @@ class SignalingService {
         'facingMode': 'user',
         'optional': [],
       },
-    };
+    });
+    _localStream = stream;
+    onLocalStream?.call(stream);
+    return stream;
+  }
 
+  Future<void> startCall(int partnerId) async {
+    if (_peer != null) return;
+    _partnerId = '$partnerId';
     try {
-      localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
-      if (onLocalStream != null) {
-        onLocalStream!(localStream!);
-      }
-      return localStream!;
-    } catch (e) {
-      print('미디어 스트림 생성 오류: $e');
+      final peer = await _createPeer();
+      await _addLocalTracks(peer);
+      final offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      _socket?.emit('call', {'callee': partnerId, 'offer': offer.toMap()});
+    } catch (_) {
+      await _closePeer();
       rethrow;
     }
   }
 
-  // 통화 시작
-  Future<void> startCall(int myUserId, int partnerUserId) async {
-    if (myUserId == null || partnerUserId == null) {
-      print('[SignalingService] 오류: caller 또는 callee가 null입니다.');
-      return;
-    }
-    // 이미 PeerConnection이 있으면 중복 offer 방지
-    if (peerConnection != null) {
-      print('[SignalingService] 이미 PeerConnection이 존재하여 중복 offer를 보내지 않습니다.');
-      return;
-    }
+  Future<void> acceptCall(String callerId) async {
+    final offer = _pendingOffer;
+    if (_peer != null || offer == null) return;
+    _partnerId = callerId;
+    _socket?.emit('acceptCall', {'caller': callerId});
     try {
-      // 피어 연결 생성
-      peerConnection = await createPeerConnection(configuration);
-
-      // 로컬 스트림이 없으면 생성
-      localStream ??= await createLocalStream();
-
-      // 로컬 스트림의 모든 트랙을 피어 연결에 추가
-      localStream!.getTracks().forEach((track) {
-        peerConnection!.addTrack(track, localStream!);
-      });
-
-      // 원격 스트림 이벤트 처리
-      peerConnection!.onTrack = (RTCTrackEvent event) {
-        print('원격 트랙 추가됨');
-        if (event.streams.isNotEmpty) {
-          remoteStream = event.streams[0];
-          if (onRemoteStream != null) {
-            onRemoteStream!(remoteStream!);
-          }
-        }
-      };
-
-      // ICE 후보 생성 이벤트 처리
-      peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
-        print('로컬 ICE 후보 생성됨');
-        socket?.emit('ice-candidate', {
-          'target': partnerUserId,
-          'candidate': candidate.toMap(),
-        });
-      };
-
-      // 연결 상태 변경 이벤트 처리
-      peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
-        print('피어 연결 상태: $state');
-        if (onConnectionStateChange != null) {
-          onConnectionStateChange!(state);
-        }
-      };
-
-      // 제안 생성
-      RTCSessionDescription offer = await peerConnection!.createOffer();
-      await peerConnection!.setLocalDescription(offer);
-
-      // 대상에게 통화 요청 전송
-      socket?.emit('call', {
-        'caller': myUserId,
-        'callee': partnerUserId,
-        'offer': offer.toMap(),
-      });
-
-      currentRoomId = partnerUserId.toString();
-    } catch (e) {
-      print('통화 시작 오류: $e');
-      await _cleanUp();
-      rethrow;
-    }
-  }
-
-  // 통화 수락
-  Future<void> answerCall(String callerId) async {
-    try {
-      print('통화 수락 시작: $callerId');
-
-      // 이미 answer를 했거나 연결된 상태면 중복 answer 방지
-      if (peerConnection != null &&
-          (peerConnection!.signalingState ==
-                  RTCSignalingState.RTCSignalingStateStable ||
-              peerConnection!.signalingState ==
-                  RTCSignalingState.RTCSignalingStateHaveLocalOffer)) {
-        print('[SignalingService] 이미 연결된 상태이므로 중복 answer를 하지 않습니다.');
-        return;
-      }
-
-      // 1. PeerConnection 초기화 확인
-      if (peerConnection == null) {
-        await _createPeerConnection();
-        print('PeerConnection 생성됨');
-      }
-
-      // 2. 원격 설명 설정 (순서 중요)
-      if (pendingOffer == null) {
-        throw Exception('수신된 offer가 없습니다.');
-      }
-      await peerConnection!.setRemoteDescription(pendingOffer!);
-      print('원격 설명 설정됨');
-
-      // 3. 로컬 스트림이 없으면 생성
-      if (localStream == null) {
-        await createLocalStream();
-        print('로컬 스트림 생성됨');
-      }
-
-      // 4. 로컬 스트림 추가
-      localStream!.getTracks().forEach((track) {
-        peerConnection!.addTrack(track, localStream!);
-      });
-      print('로컬 트랙 추가됨');
-
-      // 5. 응답 생성
-      final answer = await peerConnection!.createAnswer();
-      print('응답 생성됨');
-
-      // 6. 로컬 설명 설정
-      await peerConnection!.setLocalDescription(answer);
-      print('로컬 설명 설정됨');
-
-      // 7. 응답 전송
-      socket?.emit('callAnswered', {
+      final peer = await _createPeer();
+      await _setRemoteDescription(peer, offer);
+      await _addLocalTracks(peer);
+      final answer = await peer.createAnswer();
+      await peer.setLocalDescription(answer);
+      _socket?.emit('callAnswered', {
         'caller': callerId,
         'answer': answer.toMap(),
       });
-      print('응답 전송됨: $callerId');
-    } catch (e) {
-      print('통화 수락 중 오류 발생: $e');
-      // 오류 발생 시 연결 정리
-      _cleanupPeerConnection();
+    } catch (_) {
+      await _closePeer();
       rethrow;
     }
   }
 
-  // PeerConnection 정리 메서드 추가
-  void _cleanupPeerConnection() {
-    try {
-      peerConnection?.close();
-      peerConnection = null;
-      print('PeerConnection 정리됨');
-    } catch (e) {
-      print('PeerConnection 정리 중 오류: $e');
+  /// 상대에게 통화 종료를 알린다. 연결은 [cleanUp]에서 정리한다.
+  void sendEndCall() {
+    if (_partnerId != null) _socket?.emit('endCall', {'target': _partnerId});
+  }
+
+  void setMicMuted(bool muted) {
+    for (final track in _localStream?.getAudioTracks() ?? const []) {
+      track.enabled = !muted;
     }
   }
 
-  // 통화 종료
-  Future<void> endCall() async {
-    if (currentRoomId != null) {
-      socket?.emit('endCall', {'target': currentRoomId});
-    }
-
-    await _cleanUp();
-  }
-
-  // 원격 설명 설정
-  Future<void> _setRemoteDescription(Map<String, dynamic> desc) async {
-    print('[SignalingService] setRemoteDescription 호출: type=${desc['type']}');
-    print(
-      '[SignalingService] 현재 PeerConnection 상태: ${peerConnection?.signalingState}',
-    );
-    try {
-      // remoteDescription getter가 없으므로 signalingState로 중복 방지
-      if (peerConnection != null &&
-          peerConnection!.signalingState ==
-              RTCSignalingState.RTCSignalingStateStable) {
-        print('[SignalingService] 이미 연결된 상태이므로 중복 offer/answer를 무시합니다.');
-        return;
-      }
-      await peerConnection?.setRemoteDescription(
-        RTCSessionDescription(desc['sdp'], desc['type']),
-      );
-      print('[SignalingService] setRemoteDescription 성공');
-      print(
-        '[SignalingService] offer/answer 수신: type=${desc['type']}, signalingState=${peerConnection?.signalingState}',
-      );
-    } catch (e) {
-      print('[SignalingService] setRemoteDescription 오류: $e');
-      rethrow;
-    }
-  }
-
-  // ICE 후보 추가
-  Future<void> _addIceCandidate(dynamic candidate) async {
-    try {
-      await peerConnection?.addCandidate(
-        RTCIceCandidate(
-          candidate['candidate'],
-          candidate['sdpMid'],
-          candidate['sdpMLineIndex'],
-        ),
-      );
-    } catch (e) {
-      print('ICE 후보 추가 오류: $e');
-    }
-  }
-
-  // 들어오는 통화 처리
-  Future<void> _handleIncomingCall(dynamic data) async {
-    try {
-      await answerCall(data['caller']);
-    } catch (e) {
-      print('들어오는 통화 처리 오류: $e');
-    }
-  }
-
-  // 자원 정리
-  Future<void> _cleanUp() async {
-    print('[SignalingService] WebRTC 자원 정리 시작');
-    try {
-      await peerConnection?.close();
-      peerConnection = null;
-      print('[SignalingService] PeerConnection 정리됨');
-
-      localStream?.getTracks().forEach((track) {
-        track.stop();
-        print('[SignalingService] 로컬 트랙 중지: ${track.kind}');
-      });
-      localStream = null;
-      print('[SignalingService] 로컬 스트림 정리됨');
-
-      remoteStream?.getTracks().forEach((track) {
-        track.stop();
-        print('[SignalingService] 원격 트랙 중지: ${track.kind}');
-      });
-      remoteStream = null;
-      print('[SignalingService] 원격 스트림 정리됨');
-
-      currentRoomId = null;
-      pendingOffer = null; // 추가: 보류 중인 offer 초기화
-      print('[SignalingService] WebRTC 자원 정리 완료');
-    } catch (e) {
-      print('[SignalingService] 정리 오류: $e');
-    }
-  }
-
-  // 카메라 전환
   Future<void> switchCamera() async {
-    if (localStream != null) {
-      final videoTrack = localStream!.getVideoTracks()[0];
-      await Helper.switchCamera(videoTrack);
-    }
+    final tracks = _localStream?.getVideoTracks() ?? const [];
+    if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
   }
 
-  // 마이크 음소거 전환
-  Future<void> toggleMic() async {
-    if (localStream != null) {
-      final audioTrack = localStream!.getAudioTracks()[0];
-      audioTrack.enabled = !audioTrack.enabled;
-    }
-  }
-
-  // _createPeerConnection 메서드 추가
-  Future<void> _createPeerConnection() async {
-    try {
-      final Map<String, dynamic> configuration = {
-        'iceServers': [
-          {'urls': 'stun:stun.l.google.com:19302'},
-          {'urls': 'stun:stun1.l.google.com:19302'},
-        ],
-      };
-
-      peerConnection = await createPeerConnection(configuration);
-
-      // 원격 스트림 이벤트 처리
-      peerConnection!.onTrack = (RTCTrackEvent event) {
-        print('원격 트랙 추가됨');
-        if (event.streams.isNotEmpty) {
-          remoteStream = event.streams[0];
-          if (onRemoteStream != null) {
-            onRemoteStream!(remoteStream!);
-          }
-        }
-      };
-
-      // ICE 후보 생성 이벤트 처리
-      peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
-        print('로컬 ICE 후보 생성됨');
-        if (currentRoomId != null) {
-          socket?.emit('ice-candidate', {
-            'target': currentRoomId,
-            'candidate': candidate.toMap(),
-          });
-        }
-      };
-
-      // 연결 상태 변경 이벤트 처리
-      peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
-        print('피어 연결 상태: $state');
-        if (onConnectionStateChange != null) {
-          onConnectionStateChange!(state);
-        }
-      };
-    } catch (e) {
-      print('PeerConnection 생성 오류: $e');
-      rethrow;
-    }
-  }
-
-  // 통화 거절 메서드 추가
-  void rejectCall(String callerId) {
-    print('통화 거절: $callerId');
-    socket?.emit('callRejected', {'caller': callerId});
-  }
-
-  // 통화 수락 메서드 수정
-  Future<void> acceptCall(String callerId) async {
-    try {
-      print('통화 수락 요청: $callerId');
-      currentRoomId = callerId;
-
-      // 수락 의사를 서버에 전달
-      socket?.emit('acceptCall', {'caller': callerId});
-
-      // 실제 통화 연결 설정
-      await answerCall(callerId);
-    } catch (e) {
-      print('통화 수락 오류: $e');
-      rethrow;
-    }
-  }
-
-  // PeerConnection, 스트림 등 리소스 정리
+  /// 연결을 닫고 카메라와 마이크를 놓아준다.
   Future<void> cleanUp() async {
-    print('[SignalingService] 리소스 정리 시작');
+    final stream = _localStream;
+    _localStream = null;
+    await _closePeer();
+    if (stream == null) return;
     try {
-      await peerConnection?.close();
-      peerConnection = null;
-    } catch (e) {
-      print('[SignalingService] PeerConnection close 오류: $e');
+      for (final track in stream.getTracks()) {
+        await track.stop();
+      }
+      await stream.dispose();
+    } catch (error) {
+      appLog('[Signaling] 로컬 스트림 정리 실패: ${error.runtimeType}');
     }
+  }
+
+  Future<void> _closePeer() async {
+    final peer = _peer;
+    _peer = null;
+    _partnerId = null;
+    _pendingOffer = null;
+    _hasRemoteDescription = false;
+    _pendingCandidates.clear();
+    if (peer == null) return;
+    // 직접 닫을 때 생기는 closed 상태를 통화 끊김으로 처리하지 않게 한다
+    peer.onConnectionState = null;
+    peer.onIceCandidate = null;
+    peer.onTrack = null;
     try {
-      await localStream?.dispose();
-      localStream = null;
-    } catch (e) {
-      print('[SignalingService] localStream dispose 오류: $e');
+      await peer.close();
+    } catch (error) {
+      appLog('[Signaling] 연결 정리 실패: ${error.runtimeType}');
     }
+  }
+
+  Future<RTCPeerConnection> _createPeer() async {
+    final peer = await createPeerConnection(_configuration);
+    _peer = peer;
+    peer.onTrack = (event) {
+      if (event.streams.isNotEmpty) onRemoteStream?.call(event.streams.first);
+    };
+    peer.onIceCandidate = (candidate) {
+      _socket?.emit('ice-candidate', {
+        'target': _partnerId,
+        'candidate': candidate.toMap(),
+      });
+    };
+    peer.onConnectionState = (state) {
+      appLog('[Signaling] 연결 상태: ${state.name}');
+      onConnectionStateChange?.call(state);
+    };
+    return peer;
+  }
+
+  Future<void> _addLocalTracks(RTCPeerConnection peer) async {
+    final stream = _localStream ?? await createLocalStream();
+    for (final track in stream.getTracks()) {
+      await peer.addTrack(track, stream);
+    }
+  }
+
+  void _handleIncomingCall(dynamic data) {
+    // 이미 연결 중이면 다른 사람의 통화를 받지 않는다
+    if (data is! Map || _peer != null) return;
+    final offer = _description(data['offer']);
+    final caller = data['caller']?.toString();
+    if (offer == null || caller == null) return;
+    _pendingOffer = offer;
+    onIncomingCall?.call(caller);
+  }
+
+  Future<void> _handleAnswer(dynamic data) async {
+    final peer = _peer;
+    final answer = data is Map ? _description(data['answer']) : null;
+    if (peer == null || answer == null || _hasRemoteDescription) return;
     try {
-      await remoteStream?.dispose();
-      remoteStream = null;
-    } catch (e) {
-      print('[SignalingService] remoteStream dispose 오류: $e');
+      await _setRemoteDescription(peer, answer);
+    } catch (error) {
+      appLog('[Signaling] 응답 처리 실패: ${error.runtimeType}');
     }
-    currentRoomId = null;
-    pendingOffer = null;
-    print('[SignalingService] 리소스 정리 완료');
+  }
+
+  Future<void> _handleCandidate(dynamic data) async {
+    final raw = data is Map ? data['candidate'] : null;
+    if (raw is! Map || raw['candidate'] == null) return;
+    final candidate = RTCIceCandidate(
+      raw['candidate'] as String?,
+      raw['sdpMid'] as String?,
+      raw['sdpMLineIndex'] as int?,
+    );
+    final peer = _peer;
+    if (peer == null || !_hasRemoteDescription) {
+      _pendingCandidates.add(candidate);
+      return;
+    }
+    await _addCandidate(peer, candidate);
+  }
+
+  Future<void> _setRemoteDescription(
+    RTCPeerConnection peer,
+    RTCSessionDescription description,
+  ) async {
+    await peer.setRemoteDescription(description);
+    _hasRemoteDescription = true;
+    final candidates = List.of(_pendingCandidates);
+    _pendingCandidates.clear();
+    for (final candidate in candidates) {
+      await _addCandidate(peer, candidate);
+    }
+  }
+
+  Future<void> _addCandidate(
+    RTCPeerConnection peer,
+    RTCIceCandidate candidate,
+  ) async {
+    try {
+      await peer.addCandidate(candidate);
+    } catch (error) {
+      appLog('[Signaling] ICE 후보 추가 실패: ${error.runtimeType}');
+    }
+  }
+
+  static RTCSessionDescription? _description(dynamic raw) {
+    if (raw is! Map) return null;
+    final sdp = raw['sdp'];
+    final type = raw['type'];
+    return sdp is String && type is String
+        ? RTCSessionDescription(sdp, type)
+        : null;
   }
 }

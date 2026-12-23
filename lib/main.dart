@@ -8,9 +8,6 @@ import 'screens/analysis/analysis_screen.dart';
 import 'package:provider/provider.dart';
 import 'providers/analysis_prediction_provider.dart';
 
-final RouteObserver<ModalRoute<void>> routeObserver =
-    RouteObserver<ModalRoute<void>>();
-
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // 외부 API 키는 서버에만 둔다. 저장된 로그인 토큰만 미리 읽어 둔다
@@ -40,7 +37,6 @@ class MyApp extends StatelessWidget {
         '/main': (context) => const MainScreen(),
         '/analysis': (context) => AnalysisScreen(),
       },
-      navigatorObservers: [routeObserver],
     );
   }
 }

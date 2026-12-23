@@ -1,116 +1,93 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
-import 'package:image/image.dart' as img; // PNG 인코딩(옵션) 시
-import 'dart:ui' as ui;
-import 'package:path_provider/path_provider.dart'; // 터미널에서 설치 필요
+import 'package:path_provider/path_provider.dart';
 
+import '../utils/app_log.dart';
+
+/// 상대 영상의 한 장면과 그 장면에서 찾은 얼굴 위치(이미지 픽셀 기준).
+///
+/// 얼굴 위치와 이미지를 함께 전달해 서로 다른 장면이 섞이지 않게 한다.
+class DetectedFrame {
+  const DetectedFrame({required this.image, required this.faces});
+
+  final ui.Image image;
+  final List<Rect> faces;
+}
+
+/// [RepaintBoundary]로 그려진 상대 영상을 일정 간격으로 캡처해 얼굴을 찾는다.
 class WebRTCFaceDetection {
-  final FaceDetector _faceDetector;
-  final _facesController = StreamController<List<Face>>.broadcast();
-  Stream<List<Face>> get facesStream => _facesController.stream;
-
-  final _boundaryImageCtrl = StreamController<ui.Image>.broadcast();
-  Stream<ui.Image> get boundaryImageStream => _boundaryImageCtrl.stream;
-
-  Timer? _captureTimer;
-  GlobalKey? _boundaryKey;
-  bool _isDetecting = false;
-
   WebRTCFaceDetection()
-    : _faceDetector = FaceDetector(
-        options: FaceDetectorOptions(
-          enableTracking: false,
-          enableClassification: true,
-          enableLandmarks: true,
-          enableContours: false,
-          performanceMode: FaceDetectorMode.accurate,
-        ),
+    : _detector = FaceDetector(
+        options: FaceDetectorOptions(performanceMode: FaceDetectorMode.accurate),
       );
 
-  void attachBoundary(
+  final FaceDetector _detector;
+  final _frames = StreamController<DetectedFrame>.broadcast();
+  Timer? _timer;
+  File? _capture;
+  bool _detecting = false;
+
+  /// 받은 쪽이 이미지를 다 쓴 뒤 `dispose`한다.
+  Stream<DetectedFrame> get frames => _frames.stream;
+
+  void start(
     GlobalKey boundaryKey, {
     Duration interval = const Duration(milliseconds: 500),
   }) {
-    _boundaryKey = boundaryKey;
-    _captureTimer = Timer.periodic(
-      interval,
-      (_) => _captureFrameFromBoundary(),
-    );
+    _timer?.cancel();
+    _timer = Timer.periodic(interval, (_) => _detect(boundaryKey));
   }
 
-  Future<void> _captureFrameFromBoundary() async {
-    if (_isDetecting) {
-      // print('[WebRTCFaceDetection] 이미 감지 중입니다. 캡처를 건너뜁니다.');
-      return;
-    }
-    if (_boundaryKey == null) {
-      print('[WebRTCFaceDetection] boundaryKey가 null입니다.');
-      return;
-    }
+  void stop() => _timer?.cancel();
 
+  Future<void> _detect(GlobalKey boundaryKey) async {
+    if (_detecting) return;
+    final boundary = boundaryKey.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary) return;
+    _detecting = true;
+    ui.Image? image;
     try {
-      _isDetecting = true;
-      // print('[WebRTCFaceDetection] 캡처 시작');
-
-      final boundaryObject =
-          _boundaryKey!.currentContext?.findRenderObject()
-              as RenderRepaintBoundary?;
-      if (boundaryObject == null) {
-        print('[WebRTCFaceDetection] RepaintBoundary 객체를 찾지 못했습니다.');
-        return;
-      }
-
-      final ui.Image boundaryImage = await boundaryObject.toImage();
-      final ByteData? byteData = await boundaryImage.toByteData(
-        format: ui.ImageByteFormat.png,
+      image = await boundary.toImage();
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (bytes == null) return;
+      final file = _capture ??= File(
+        '${(await getTemporaryDirectory()).path}/remote_frame_${identityHashCode(this)}.png',
       );
-      if (byteData == null) {
-        // print('[WebRTCFaceDetection] toByteData 변환 실패');
-        return;
-      }
-
-      // print(
-      //   '[WebRTCFaceDetection] boundaryImage 캡처 성공: '
-      //   'width=${boundaryImage.width}, height=${boundaryImage.height}',
-      // );
-
-      // 1) PNG 바이트를 임시 파일로 저장
-      final pngBytes = byteData.buffer.asUint8List();
-      final tempDir = await getTemporaryDirectory();
-      final filePath = '${tempDir.path}/default_mask.png';
-      final file = File(filePath);
-      await file.writeAsBytes(pngBytes);
-
-      // 2) 임시 파일 경로로부터 InputImage 생성
-      final inputImage = InputImage.fromFilePath(filePath);
-
-      // 3) 얼굴 감지 수행
-      final faces = await _faceDetector.processImage(inputImage);
-      // print('[WebRTCFaceDetection] 감지된 얼굴 개수: ${faces.length}');
-
-      // 4) 결과 스트림
-      _facesController.add(faces);
-      _boundaryImageCtrl.add(boundaryImage);
-    } catch (e) {
-      // print('[WebRTCFaceDetection] 에러 발생: $e');
+      await file.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
+      final faces = await _detector.processImage(
+        InputImage.fromFilePath(file.path),
+      );
+      if (_frames.isClosed || !_frames.hasListener) return;
+      _frames.add(
+        DetectedFrame(
+          image: image,
+          faces: [for (final face in faces) face.boundingBox],
+        ),
+      );
+      image = null; // 받은 쪽이 정리한다
+    } catch (error) {
+      appLog('얼굴 감지 실패: ${error.runtimeType}');
     } finally {
-      _isDetecting = false;
-      // print('[WebRTCFaceDetection] 캡처 종료');
+      image?.dispose();
+      _detecting = false;
     }
   }
 
   Future<void> dispose() async {
-    _captureTimer?.cancel();
-    if (!_facesController.isClosed) _facesController.close();
-    if (!_boundaryImageCtrl.isClosed) _boundaryImageCtrl.close();
-    await _faceDetector.close();
+    _timer?.cancel();
+    await _frames.close();
+    await _detector.close();
+    // 상대 얼굴이 담긴 캡처를 기기에 남기지 않는다
+    try {
+      final file = _capture;
+      if (file != null && await file.exists()) await file.delete();
+    } catch (error) {
+      appLog('캡처 파일을 지우지 못함: ${error.runtimeType}');
+    }
   }
-
-  // attachRenderer는 사용하지 않는다면 빈 메서드로 둡니다.
-  void attachRenderer(RTCVideoRenderer remoteRenderer) {}
 }

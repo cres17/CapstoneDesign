@@ -1,15 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:capstone_porj/services/api_auth.dart';
+import 'package:capstone_porj/services/nickname_service.dart';
 import '../../constants/app_colors.dart';
 import '../../services/prediction_storage_service.dart';
+import '../../widgets/failed_call_card.dart';
 import 'package:intl/intl.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
-import 'package:capstone_porj/config/app_config.dart';
-import 'dart:async';
 import 'package:provider/provider.dart';
 import 'package:capstone_porj/providers/analysis_prediction_provider.dart';
-import 'package:capstone_porj/main.dart'; // routeObserver import 필요
 
 class PredictionScreen extends StatefulWidget {
   const PredictionScreen({Key? key}) : super(key: key);
@@ -18,64 +14,31 @@ class PredictionScreen extends StatefulWidget {
   State<PredictionScreen> createState() => _PredictionScreenState();
 }
 
-class _PredictionScreenState extends State<PredictionScreen> with RouteAware {
+class _PredictionScreenState extends State<PredictionScreen> {
   List<Map<String, dynamic>> _predictionData = [];
   bool _isLoading = true;
   Map<String, String> _userIdToNickname = {}; // userId → 닉네임 매핑
-  Timer? _refreshTimer;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    routeObserver.subscribe(this, ModalRoute.of(context)!);
-  }
-
-  @override
-  void dispose() {
-    _refreshTimer?.cancel();
-    routeObserver.unsubscribe(this);
-    super.dispose();
-  }
-
-  @override
-  void didPush() {
-    _startTimer();
-  }
-
-  @override
-  void didPopNext() {
-    _startTimer();
-  }
-
-  @override
-  void didPop() {
-    _refreshTimer?.cancel();
-  }
-
-  @override
-  void didPushNext() {
-    _refreshTimer?.cancel();
-  }
-
-  void _startTimer() {
-    _refreshTimer?.cancel();
-    _refreshTimer = Timer.periodic(
-      const Duration(seconds: 3),
-      (_) => _loadPredictions(),
-    );
-  }
+  late final AnalysisPredictionProvider _results;
 
   @override
   void initState() {
     super.initState();
+    // 분석이나 예측이 끝나면 통화 쪽에서 알려 준다
+    _results = context.read<AnalysisPredictionProvider>()..addListener(_loadPredictions);
     _loadPredictions();
-    // 타이머는 RouteAware에서 관리
+  }
+
+  @override
+  void dispose() {
+    _results.removeListener(_loadPredictions);
+    super.dispose();
   }
 
   Future<void> _loadPredictions() async {
     final data = await PredictionStorageService.loadPredictions();
     final userIds = data.map((e) => e['partner'].toString()).toSet();
-    final nicknameMap = await _fetchNicknames(userIds);
+    final nicknameMap = await NicknameService.load(userIds);
+    if (!mounted) return;
 
     setState(() {
       _predictionData = data;
@@ -84,36 +47,10 @@ class _PredictionScreenState extends State<PredictionScreen> with RouteAware {
     });
   }
 
-  Future<Map<String, String>> _fetchNicknames(Set<String> userIds) async {
-    Map<String, String> map = {};
-    for (final userId in userIds) {
-      try {
-        final res = await http.get(
-          Uri.parse('${AppConfig.serverUrl}/users/$userId'),
-          headers: await ApiAuth.headers(json: false),
-        );
-        if (res.statusCode == 200) {
-          final json = jsonDecode(res.body);
-          map[userId] = json['nickname'] ?? userId;
-        } else {
-          map[userId] = userId;
-        }
-      } catch (_) {
-        map[userId] = userId;
-      }
-    }
-    return map;
-  }
-
   // 예측 데이터 전체 삭제 함수
   Future<void> _clearPredictionData() async {
     await PredictionStorageService.clear();
-    Provider.of<AnalysisPredictionProvider>(
-      context,
-      listen: false,
-    ).notifyUpdate();
-    // 또는 _loadPredictions() 직접 호출해도 됨
-    // await _loadPredictions();
+    _results.notifyUpdate();
   }
 
   @override
@@ -173,7 +110,13 @@ class _PredictionScreenState extends State<PredictionScreen> with RouteAware {
                           final prediction = filtered[index];
                           final partnerId = prediction['partner'].toString();
                           final partnerNickname =
-                              _userIdToNickname[partnerId] ?? partnerId;
+                              _userIdToNickname[partnerId] ?? NicknameService.unknown;
+                          if (prediction['failed'] == true) {
+                            return FailedCallCard(
+                              partner: partnerNickname,
+                              message: '${prediction['message']}',
+                            );
+                          }
                           return PredictionCard(
                             partner: partnerNickname,
                             result: prediction['result'],

@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:capstone_porj/config/app_config.dart';
 import 'package:capstone_porj/services/api_auth.dart';
+import 'package:capstone_porj/utils/app_log.dart';
 
 class OpenAIService {
-
   Future<Map<String, Map<String, Map<String, String>>>?> analyzeConversation(
     String conversation,
   ) async {
@@ -17,8 +17,6 @@ class OpenAIService {
     );
 
     final decodedBody = utf8.decode(response.bodyBytes);
-
-    print('[OpenAIService] 응답 코드: ${response.statusCode}');
 
     if (response.statusCode == 200) {
       final data = jsonDecode(decodedBody);
@@ -41,11 +39,11 @@ class OpenAIService {
           ),
         );
       } catch (e) {
-        print('OpenAI 분석 결과 파싱 오류: $e');
+        appLog('분석 결과 형식 오류: ${e.runtimeType}');
         return null;
       }
     } else {
-      print('OpenAI API 오류: $decodedBody');
+      appLog('분석 요청 실패: ${response.statusCode}');
       return null;
     }
   }

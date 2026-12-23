@@ -85,36 +85,42 @@ async function isRoomMember(roomId, userId) {
   return rows.length > 0;
 }
 
-// 실제로 연결된 통화만 통화 기록으로 남기기 위해, 수락된 통화 쌍을 일정 시간 기억한다
-const RECENT_CALL_MS = 3 * 60 * 60 * 1000;
-const recentCalls = new Map(); // 'smallId-largeId' -> timestamp
 function callKey(a, b) {
   const [x, y] = [Number(a), Number(b)].sort((m, n) => m - n);
   return `${x}-${y}`;
 }
+
+// 수락된 통화. 실제로 연결된 통화만 통화 기록으로 남기기 위해 일정 시간 기억한다.
+// 앱은 통화가 끝나면 endCall 이벤트와 통화내역 저장 요청을 양쪽에서 각각 보낼 수 있으므로,
+// 통화마다 저장 결과(recorded)를 두어 한 번만 센다 (단일 서버 프로세스 기준)
+const RECENT_CALL_MS = 3 * 60 * 60 * 1000;
+const calls = new Map(); // 'smallId-largeId' -> { at, ended, recorded }
 function rememberCall(a, b) {
-  recentCalls.set(callKey(a, b), Date.now());
+  const now = Date.now();
+  for (const [key, call] of calls) {
+    if (now - call.at >= RECENT_CALL_MS) calls.delete(key);
+  }
+  calls.set(callKey(a, b), { at: now, ended: false, recorded: null });
 }
-function hadRecentCall(a, b) {
-  const at = recentCalls.get(callKey(a, b));
-  return Boolean(at && Date.now() - at < RECENT_CALL_MS);
+function recentCall(a, b) {
+  const call = calls.get(callKey(a, b));
+  return call && Date.now() - call.at < RECENT_CALL_MS ? call : null;
 }
 
-// 같은 방향의 통화 종료가 짧은 간격으로 겹쳐 들어오면 한 번만 기록한다.
-// DB 조회 후 저장하는 방식은 두 요청이 모두 조회를 마친 뒤 저장할 수 있으므로,
-// 첫 await 전에 동기적으로 확인·표시한다 (단일 서버 프로세스 기준)
-const END_CALL_DEDUP_MS = 3000;
-const recentEndCalls = new Map(); // 'from->to' -> timestamp
-function claimEndCall(from, to) {
-  const key = `${from}->${to}`;
-  const now = Date.now();
-  const at = recentEndCalls.get(key);
-  if (at && now - at < END_CALL_DEDUP_MS) return false;
-  recentEndCalls.set(key, now);
-  for (const [k, t] of recentEndCalls) {
-    if (now - t >= END_CALL_DEDUP_MS) recentEndCalls.delete(k);
-  }
-  return true;
+// 통화 한 번을 양쪽 방향에 1회씩 기록한다. 이미 센 통화면 아무것도 하지 않는다.
+// 관계 단계(step)와 동의 상태는 건드리지 않는다 (다시 통화해도 사진 공개·데이트 단계가 유지된다)
+// 겹쳐 들어온 요청은 같은 저장을 함께 기다리고, 실패하면 다음 요청에서 다시 시도한다
+function recordCall(a, b, call) {
+  call.recorded ??= db.query(
+    `INSERT INTO call_partners (user_id, partner_id, count)
+     VALUES (?, ?, 1), (?, ?, 1)
+     ON DUPLICATE KEY UPDATE count = count + 1, updated_at = NOW()`,
+    [a, b, b, a]
+  ).catch((err) => {
+    call.recorded = null;
+    throw err;
+  });
+  return call.recorded;
 }
 
 const authLimiter = rateLimit({
@@ -165,11 +171,32 @@ const db = mysql.createPool({
 // 활성 사용자를 저장할 객체
 const activeUsers = {}; // { userId: { socketId, userId } }
 
-// 활성 통화 관리 (중복 방지용)
-const activeCalls = {};
+// 매칭을 기다리는 사용자. 앱이 몇 초마다 다시 요청하므로 요청이 끊긴 사용자는 대기에서 뺀다
+const WAITING_MS = 15 * 1000;
+const waitingUsers = new Map(); // userId -> 마지막 요청 시각
 
-// 대기 중인 사용자 목록
-let waitingUsers = [];
+// 정해진 짝. 두 사람에게 서로를 돌려주기 위해 기억하고, 통화가 시작되지 않으면 만료된다
+const MATCH_MS = 30 * 1000;
+const matches = new Map(); // userId -> { partnerId, at }
+
+function matchedPartner(userId) {
+  const match = matches.get(userId);
+  if (!match) return null;
+  if (Date.now() - match.at < MATCH_MS && activeUsers[match.partnerId]) return match.partnerId;
+  clearMatch(userId);
+  return null;
+}
+
+function clearMatch(userId) {
+  const partnerId = matches.get(userId)?.partnerId;
+  matches.delete(userId);
+  if (partnerId && matches.get(partnerId)?.partnerId === userId) matches.delete(partnerId);
+}
+
+function leaveMatching(userId) {
+  waitingUsers.delete(userId);
+  clearMatch(userId);
+}
 
 // 프로필 이미지 저장 경로 및 파일명 지정
 const storage = multer.diskStorage({
@@ -192,25 +219,26 @@ const upload = multer({
 // 매칭 API 엔드포인트
 app.get('/match', requireAuth, (req, res) => {
   const userId = String(req.user.id);
-  // 자기 자신을 제외한 활성 사용자 중에서 매칭
-  const availableUsers = Object.keys(activeUsers).filter(id => id !== userId);
-  if (availableUsers.length === 0) {
-    // ★★★ 이미 대기목록에 없을 때만 추가
-    if (!waitingUsers.includes(userId)) {
-      waitingUsers.push(userId);
-      console.log(`대기 목록에 추가: ${userId}, 현재 대기 목록: ${waitingUsers.join(', ')}`);
-    } else {
-      console.log(`이미 대기 목록에 있음: ${userId}, 현재 대기 목록: ${waitingUsers.join(', ')}`);
-    }
+  const existing = matchedPartner(userId);
+  if (existing) return res.status(200).json({ matchedUserId: Number(existing) });
+
+  const now = Date.now();
+  // 소켓에 접속해 있고 최근에 매칭을 요청한, 아직 짝이 없는 사용자 중에서 고른다
+  const candidates = activeUsers[userId]
+    ? [...waitingUsers.keys()].filter((id) => id !== userId && activeUsers[id]
+      && now - waitingUsers.get(id) < WAITING_MS && !matchedPartner(id))
+    : [];
+  if (candidates.length === 0) {
+    if (activeUsers[userId]) waitingUsers.set(userId, now);
     return res.status(404).json({ error: '현재 매칭 가능한 사용자가 없습니다' });
   }
-  // 무작위로 사용자 선택
-  const randomIndex = Math.floor(Math.random() * availableUsers.length);
-  const matchedUserId = availableUsers[randomIndex];
+  const partnerId = candidates[Math.floor(Math.random() * candidates.length)];
+  waitingUsers.delete(userId);
+  waitingUsers.delete(partnerId);
+  matches.set(userId, { partnerId, at: now });
+  matches.set(partnerId, { partnerId: userId, at: now });
   // 실제 user id(숫자) 반환
-  return res.status(200).json({
-    matchedUserId: Number(matchedUserId)
-  });
+  return res.status(200).json({ matchedUserId: Number(partnerId) });
 });
 
 io.on('connection', (socket) => {
@@ -236,6 +264,9 @@ io.on('connection', (socket) => {
       return;
     }
     console.log(`[call] from: ${caller} to: ${callee}, socket: ${socket.id}`);
+    // 종료 이벤트 없이 끊긴 이전 통화가 남아 있어도 새 통화 요청이 오면 끝난 것으로 본다
+    const previous = recentCall(caller, callee);
+    if (previous) previous.ended = true;
     console.log(`통화 요청: ${socket.userId} -> ${callee}`);
     
     if (activeUsers[callee]?.socketId) {
@@ -302,35 +333,20 @@ io.on('connection', (socket) => {
     console.log(`[endCall] from ${myUserId} to ${partnerUserId} at ${new Date().toISOString()}`);
 
     if (!myUserId || !partnerUserId) return;
-    if (!hadRecentCall(myUserId, partnerUserId)) return;
+    const call = recentCall(myUserId, partnerUserId);
+    if (!call) return;
+    clearMatch(myUserId);
+
+    // 상대에게 먼저 알린다. 같은 종료가 다시 오면 알리지 않는다
+    if (!call.ended && activeUsers[target]?.socketId) {
+      io.to(activeUsers[target].socketId).emit('callEnded', { caller: myUserId });
+    }
+    call.ended = true;
 
     try {
-      // 짧은 간격의 중복 종료는 무시. 서버 재시작 직후 같은 종료가 다시 오는 경우는 DB 시각으로 한 번 더 거른다
-      const duplicate = !claimEndCall(myUserId, partnerUserId) || (await db.query(
-        `SELECT id FROM call_partners
-         WHERE user_id = ? AND partner_id = ? AND updated_at > DATE_SUB(NOW(), INTERVAL 3 SECOND)`,
-        [myUserId, partnerUserId]
-      ))[0].length > 0;
-      if (!duplicate) {
-        await db.query(
-          `INSERT INTO call_partners (user_id, partner_id, count)
-           VALUES (?, ?, 1)
-           ON DUPLICATE KEY UPDATE count = count + 1, updated_at = NOW()`,
-          [myUserId, partnerUserId]
-        );
-        console.log(`통화내역 저장: ${myUserId} <-> ${partnerUserId}`);
-      } else {
-        console.log(`중복 저장 방지: ${myUserId} <-> ${partnerUserId}`);
-      }
+      await recordCall(myUserId, partnerUserId, call);
     } catch (err) {
       console.error('통화내역 저장 오류:', err);
-    }
-
-    // 통화 종료 알림
-    if (activeUsers[target]?.socketId) {
-      io.to(activeUsers[target]?.socketId).emit('callEnded', {
-        caller: socket.userId
-      });
     }
   });
   
@@ -357,19 +373,12 @@ io.on('connection', (socket) => {
       return;
     }
     
-    // 이미 처리된 요청인지 확인 (변수 추가 필요)
-    const callId = `${socket.userId}-${caller}`;
-    if (activeCalls[callId]) {
-      console.log(`중복 수락 알림 무시: ${callId}`);
+    // 진행 중인 통화의 수락이 다시 오면 무시한다. 끝난 통화 뒤의 수락은 새 통화다
+    const ongoing = recentCall(socket.userId, caller);
+    if (ongoing && !ongoing.ended) {
+      console.log(`중복 수락 알림 무시: ${callKey(socket.userId, caller)}`);
       return;
     }
-    
-    // 통화 상태 저장
-    activeCalls[callId] = {
-      caller: caller,
-      receiver: socket.userId,
-      timestamp: Date.now()
-    };
     rememberCall(socket.userId, caller);
     
     io.to(activeUsers[caller]?.socketId).emit('callAccepted', {
@@ -379,20 +388,16 @@ io.on('connection', (socket) => {
   
   // 소켓 이벤트 등록
   socket.on('leaveWaiting', () => {
-    const userId = socket.userId;
-    waitingUsers = waitingUsers.filter(id => id !== userId);
-    console.log('대기 목록에서 제거:', userId, waitingUsers);
+    leaveMatching(socket.userId);
   });
 
   // 소켓 연결 해제 시에도 자동으로 제거
   socket.on('disconnect', () => {
     console.log(`[disconnect] socket: ${socket.id}`);
-    if (socket.userId) {
-      waitingUsers = waitingUsers.filter(id => id !== socket.userId);
-      // 같은 사용자가 새 소켓으로 다시 등록한 경우는 지우지 않는다
-      if (activeUsers[socket.userId]?.socketId === socket.id) {
-        delete activeUsers[socket.userId];
-      }
+    // 같은 사용자가 새 소켓으로 다시 등록한 경우는 지우지 않는다
+    if (socket.userId && activeUsers[socket.userId]?.socketId === socket.id) {
+      delete activeUsers[socket.userId];
+      leaveMatching(socket.userId);
     }
   });
 
@@ -788,49 +793,16 @@ app.get('/date-partners/:userId', requireAuth, requireSelf, async (req, res) => 
 app.post('/api/call-history', requireAuth, async (req, res) => {
   const user_id = req.user.id;
   const partner_id = parseInt(req.body?.partner_id, 10);
-  const date = new Date(req.body?.date);
-  if (!partner_id || Number.isNaN(date.getTime())) {
+  if (!partner_id) {
     return res.status(400).json({ error: '필수 값 누락' });
   }
   // 서버가 중계한 통화가 실제로 수락된 상대만 기록한다
-  if (!hadRecentCall(user_id, partner_id)) {
+  const call = recentCall(user_id, partner_id);
+  if (!call) {
     return res.status(403).json({ error: '최근 통화한 상대가 아닙니다.' });
   }
   try {
-    // 1. (user_id, partner_id) 저장 또는 갱신
-    const [rows1] = await db.query(
-      'SELECT * FROM call_partners WHERE user_id = ? AND partner_id = ?',
-      [user_id, partner_id]
-    );
-    if (rows1.length > 0) {
-      await db.query(
-        'UPDATE call_partners SET count = count + 1, updated_at = ?, step = 1 WHERE user_id = ? AND partner_id = ?',
-        [date, user_id, partner_id]
-      );
-    } else {
-      await db.query(
-        'INSERT INTO call_partners (user_id, partner_id, updated_at, count, step) VALUES (?, ?, ?, 1, 1)',
-        [user_id, partner_id, date]
-      );
-    }
-
-    // 2. (partner_id, user_id)도 저장 또는 갱신 (반대 방향)
-    const [rows2] = await db.query(
-      'SELECT * FROM call_partners WHERE user_id = ? AND partner_id = ?',
-      [partner_id, user_id]
-    );
-    if (rows2.length > 0) {
-      await db.query(
-        'UPDATE call_partners SET count = count + 1, updated_at = ?, step = 1 WHERE user_id = ? AND partner_id = ?',
-        [date, partner_id, user_id]
-      );
-    } else {
-      await db.query(
-        'INSERT INTO call_partners (user_id, partner_id, updated_at, count, step) VALUES (?, ?, ?, 1, 1)',
-        [partner_id, user_id, date]
-      );
-    }
-
+    await recordCall(user_id, partner_id, call);
     return res.json({ success: true });
   } catch (err) {
     console.error('통화내역 DB 저장 오류:', err);
