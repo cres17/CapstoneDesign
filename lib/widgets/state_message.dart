@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../constants/app_colors.dart';
+import 'soft/soft_motion.dart';
+import 'soft/soft_shapes.dart';
 
 /// 목록이 비었거나 불러오지 못했을 때, 이유와 다음에 할 일을 알려 준다.
 class StateMessage extends StatelessWidget {
@@ -39,14 +41,23 @@ class StateMessage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 96,
-              height: 96,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white,
+            SoftCanvas(
+              size: const Size(132, 116),
+              onPaint:
+                  (canvas, size, t) => canvas
+                    ..drawPath(
+                      blobPath(const Offset(92, 34), 30, 26, t, seed: 3),
+                      Paint()..color = const Color(0xFFFFE1EA),
+                    )
+                    ..drawPath(
+                      blobPath(size.center(Offset.zero), 52, 48, t, seed: 1),
+                      Paint()..color = Colors.white,
+                    ),
+              child: SizedBox(
+                width: 132,
+                height: 116,
+                child: Icon(icon, size: 42, color: AppColors.primary),
               ),
-              child: Icon(icon, size: 42, color: AppColors.primary),
             ),
             const SizedBox(height: 20),
             Text(title, style: text.titleMedium, textAlign: TextAlign.center),

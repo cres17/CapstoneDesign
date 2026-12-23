@@ -1,6 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-import 'dart:async';
+import '../../widgets/soft/couple_stage.dart';
 
 class LoadingScreen extends StatefulWidget {
   const LoadingScreen({super.key});
@@ -28,12 +30,12 @@ class _LoadingScreenState extends State<LoadingScreen> {
     return Scaffold(
       body: Center(
         child: Padding(
-          padding: const EdgeInsets.all(32),
+          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const CircularProgressIndicator(),
-              const SizedBox(height: 28),
+              const CoupleWaiting(searching: false),
+              const SizedBox(height: 16),
               Text('통화가 종료되었습니다', style: text.headlineSmall),
               const SizedBox(height: 6),
               Text(

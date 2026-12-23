@@ -86,6 +86,17 @@ class AppTheme {
           minimumSize: const Size(64, 54),
           shape: pill,
           textStyle: buttonText,
+        ).copyWith(
+          backgroundBuilder:
+              (_, states, child) =>
+                  states.contains(WidgetState.disabled)
+                      ? child ?? const SizedBox.shrink()
+                      : DecoratedBox(
+                        decoration: const BoxDecoration(
+                          gradient: AppColors.button,
+                        ),
+                        child: child,
+                      ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -151,8 +162,14 @@ class AppTheme {
   }
 
   /// 연보라 바탕 위의 흰 버튼처럼 한 단계 낮은 동작.
-  static ButtonStyle quietButton(Color background) => FilledButton.styleFrom(
+  static ButtonStyle quietButton(
+    Color background, {
+    Color foreground = AppColors.deepPurple,
+  }) => FilledButton.styleFrom(
     backgroundColor: background,
-    foregroundColor: AppColors.deepPurple,
+    foregroundColor: foreground,
+  ).copyWith(
+    // 기본 버튼의 그라데이션을 덮는다
+    backgroundBuilder: (_, _, child) => child ?? const SizedBox.shrink(),
   );
 }

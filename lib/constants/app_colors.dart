@@ -13,6 +13,11 @@ class AppColors {
   static const Color primary = Color(0xFF7A35B5);
   static const Color deepPurple = Color(0xFF5B2392);
 
+  /// 주요 버튼
+  static const LinearGradient button = LinearGradient(
+    colors: [primary, Color(0xFF9A4BD0)],
+  );
+
   /// 호감도 하트를 채우는 분홍. 글자에는 대비가 충분한 [rose]를 쓴다
   static const Color pink = Color(0xFFEF527C);
   static const Color pinkWave = Color(0xFFFE8FAB);

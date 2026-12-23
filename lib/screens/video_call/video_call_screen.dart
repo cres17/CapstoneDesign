@@ -21,7 +21,7 @@ import '../../services/recorder_service.dart';
 import '../../services/signaling_service.dart';
 import '../../services/webrtc_face_detection.dart';
 import '../../utils/app_log.dart';
-import '../../widgets/daon_logo.dart';
+import '../../widgets/soft/couple_stage.dart';
 import '../../widgets/state_message.dart';
 
 enum CallPhase {
@@ -340,26 +340,13 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
           Expanded(
             child: Center(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(32),
+                // 홈의 그림과 같은 폭이라야 두 사람이 제자리에 이어진다
+                padding: const EdgeInsets.fromLTRB(24, 72, 24, 24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const SizedBox.square(
-                      dimension: 176,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Positioned.fill(
-                            child: CircularProgressIndicator(
-                              strokeWidth: 5,
-                              backgroundColor: AppColors.lilac,
-                            ),
-                          ),
-                          DaonBadge(size: 148),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 32),
+                    const CoupleWaiting(),
+                    const SizedBox(height: 40),
                     Semantics(
                       liveRegion: true,
                       child: Text(

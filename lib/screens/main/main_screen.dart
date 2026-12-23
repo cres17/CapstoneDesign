@@ -1,11 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:capstone_porj/screens/call_history_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../constants/app_colors.dart';
 import '../../services/prediction_storage_service.dart';
-import '../../widgets/between_us.dart';
 import '../../widgets/hearts.dart';
+import '../../widgets/soft/couple_stage.dart';
+import '../../widgets/soft/soft_motion.dart';
+import '../../widgets/soft/soft_panel.dart';
+import '../../widgets/soft/soft_shapes.dart';
 import '../../widgets/soft_card.dart';
 import '../analysis/analysis_screen.dart';
 import '../chat/chat_screen.dart';
@@ -34,17 +40,38 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
-      body: _pages[_selectedIndex],
-      bottomNavigationBar: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppColors.line)),
+      // 홈은 아래가 흰 바탕이라 메뉴의 둥근 모서리 뒤도 흰색이어야 한다
+      backgroundColor: _selectedIndex == 0 ? Colors.white : AppColors.lavender,
+      body: AnimatedSwitcher(
+        duration: still ? Duration.zero : const Duration(milliseconds: 320),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder:
+            (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween(
+                  begin: const Offset(0, 0.03),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            ),
+        child: KeyedSubtree(
+          key: ValueKey(_selectedIndex),
+          child: _pages[_selectedIndex],
         ),
+      ),
+      bottomNavigationBar: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         child: NavigationBar(
           selectedIndex: _selectedIndex,
-          onDestinationSelected:
-              (index) => setState(() => _selectedIndex = index),
+          onDestinationSelected: (index) {
+            HapticFeedback.selectionClick();
+            setState(() => _selectedIndex = index);
+          },
           destinations: const [
             _Destination('home', '홈'),
             _Destination('history', '통화내역'),
@@ -58,7 +85,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 }
 
-/// 고르면 채워진 보라 아이콘으로 바뀌는 하단 메뉴.
+/// 고르면 채워진 보라 아이콘이 톡 튀어나오는 하단 메뉴.
 class _Destination extends StatelessWidget {
   const _Destination(this.icon, this.label);
 
@@ -68,10 +95,13 @@ class _Destination extends StatelessWidget {
   @override
   Widget build(BuildContext context) => NavigationDestination(
     icon: SvgPicture.asset('assets/icons/$icon.svg', width: 27, height: 27),
-    selectedIcon: SvgPicture.asset(
-      'assets/icons/$icon-on.svg',
-      width: 27,
-      height: 27,
+    selectedIcon: Appear.pop(
+      origin: Alignment.bottomCenter,
+      child: SvgPicture.asset(
+        'assets/icons/$icon-on.svg',
+        width: 27,
+        height: 27,
+      ),
     ),
     label: label,
   );
@@ -85,6 +115,7 @@ class MainHomePage extends StatefulWidget {
 }
 
 class _MainHomePageState extends State<MainHomePage> {
+  final _stage = GlobalKey<CoupleStageState>();
   int? _lastScore;
 
   @override
@@ -105,7 +136,17 @@ class _MainHomePageState extends State<MainHomePage> {
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
   }
 
-  void _call() => _open(const VideoCallScreen());
+  void _call() => Navigator.push(
+    context,
+    // 두 사람이 같은 자리에서 이어지도록 화면은 겹쳐 바뀌기만 한다
+    PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 420),
+      pageBuilder: (_, _, _) => const VideoCallScreen(),
+      transitionsBuilder:
+          (_, animation, _, child) =>
+              FadeTransition(opacity: animation, child: child),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -121,13 +162,7 @@ class _MainHomePageState extends State<MainHomePage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(
-                        child: DecoratedBox(
-                          decoration: const BoxDecoration(
-                            color: AppColors.lavender,
-                            borderRadius: BorderRadius.vertical(
-                              bottom: Radius.circular(36),
-                            ),
-                          ),
+                        child: WavePanel(
                           child: SafeArea(bottom: false, child: _buildCall()),
                         ),
                       ),
@@ -143,10 +178,8 @@ class _MainHomePageState extends State<MainHomePage> {
 
   Widget _buildCall() {
     final text = Theme.of(context).textTheme;
-    // 두 사람과 점선이 보일 자리를 남긴다
-    final circle = (MediaQuery.sizeOf(context).width - 196).clamp(124.0, 188.0);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 8),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -160,7 +193,7 @@ class _MainHomePageState extends State<MainHomePage> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
+            padding: const EdgeInsets.only(top: 18, bottom: 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -175,23 +208,21 @@ class _MainHomePageState extends State<MainHomePage> {
                   textAlign: TextAlign.center,
                   style: text.bodySmall?.copyWith(fontSize: 15.5),
                 ),
-                const SizedBox(height: 24),
-                BetweenUs(
-                  height: circle,
-                  lineY: circle / 2,
-                  child: _CallCircle(size: circle, onTap: _call),
-                ),
+                const SizedBox(height: 14),
+                CoupleStage(key: _stage, onCall: _call),
               ],
             ),
           ),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(64, 60),
-              textStyle: text.labelLarge?.copyWith(fontSize: 18),
+          Squish(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(64, 60),
+                textStyle: text.labelLarge?.copyWith(fontSize: 18),
+              ),
+              onPressed: () => _stage.currentState?.start(),
+              icon: const Icon(Icons.videocam_outlined, size: 26),
+              label: const Text('상대방과 연결하기'),
             ),
-            onPressed: _call,
-            icon: const Icon(Icons.videocam_outlined, size: 26),
-            label: const Text('상대방과 연결하기'),
           ),
         ],
       ),
@@ -208,11 +239,7 @@ class _MainHomePageState extends State<MainHomePage> {
             Expanded(
               child: _Shortcut(
                 background: AppColors.lavender,
-                icon: const Icon(
-                  Icons.sms_rounded,
-                  size: 44,
-                  color: AppColors.primary,
-                ),
+                icon: const _TalkIcon(),
                 title: '대화 분석',
                 caption: '통화별 분석 보기',
                 onTap: () => _open(const AnalysisScreen()),
@@ -223,9 +250,10 @@ class _MainHomePageState extends State<MainHomePage> {
               child: _Shortcut(
                 background: AppColors.bubble,
                 icon: MiniHeart(
-                  size: 46,
+                  size: 48,
                   level: (_lastScore ?? 50) / 100,
                   emptyColor: Colors.white,
+                  live: true,
                 ),
                 title: '호감도 예측',
                 caption:
@@ -240,38 +268,32 @@ class _MainHomePageState extends State<MainHomePage> {
   }
 }
 
-/// 아래 버튼과 같은 동작. 큰 그림을 눌러도 통화가 시작된다.
-class _CallCircle extends StatelessWidget {
-  const _CallCircle({required this.size, required this.onTap});
-
-  final double size;
-  final VoidCallback onTap;
+/// 주고받는 말풍선. 큰 쪽의 점들이 차례로 움직인다.
+class _TalkIcon extends StatelessWidget {
+  const _TalkIcon();
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      padding: EdgeInsets.all(size * 0.115),
-      decoration: const BoxDecoration(
-        shape: BoxShape.circle,
-        color: Color(0xFFE6D3F4),
-      ),
-      child: Material(
-        color: AppColors.primary,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Icon(
-            Icons.videocam_outlined,
-            size: size * 0.4,
-            color: Colors.white,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SoftCanvas(
+    size: const Size(52, 46),
+    onPaint: (canvas, _, t) {
+      canvas
+        ..drawPath(
+          blobPath(const Offset(20, 17), 18, 14, t, seed: 1),
+          Paint()..color = AppColors.primary,
+        )
+        ..drawPath(
+          blobPath(const Offset(38, 33), 12.5, 10, t, wobble: 0.07, seed: 4),
+          Paint()..color = AppColors.pink,
+        );
+      for (var i = 0; i < 3; i++) {
+        canvas.drawCircle(
+          Offset(13.0 + 7 * i, 17 + 1.6 * math.sin(t * 3 - i * 0.8)),
+          2.2,
+          Paint()..color = Colors.white,
+        );
+      }
+    },
+  );
 }
 
 class _Shortcut extends StatelessWidget {

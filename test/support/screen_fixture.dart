@@ -174,7 +174,14 @@ final predictions = [
 ].map((record) => jsonEncode({...record, 'isProcessing': false})).toList();
 
 /// 앱과 같은 테마와 Provider로 감싼다.
-Widget app(Widget home, {double textScale = 1, bool tab = false}) =>
+///
+/// 계속 움직이는 그림이 있어 [animate]가 아니면 애니메이션을 끈다.
+Widget app(
+  Widget home, {
+  double textScale = 1,
+  bool tab = false,
+  bool animate = false,
+}) =>
     ChangeNotifierProvider(
       create: (_) => AnalysisPredictionProvider(),
       child: MaterialApp(
@@ -184,7 +191,7 @@ Widget app(Widget home, {double textScale = 1, bool tab = false}) =>
             (context, child) => MediaQuery(
               data: MediaQuery.of(context).copyWith(
                 textScaler: TextScaler.linear(textScale),
-                disableAnimations: true,
+                disableAnimations: !animate,
               ),
               child: child!,
             ),

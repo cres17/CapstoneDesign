@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'soft/soft_motion.dart';
+
 /// 연보라 바탕 위에 놓는 흰 카드.
 class SoftCard extends StatelessWidget {
   const SoftCard({
@@ -17,15 +19,16 @@ class SoftCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final card = Material(
       color: color,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(30),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(padding: padding, child: child),
       ),
     );
+    return onTap == null ? card : Squish(scale: 0.97, child: card);
   }
 }
 

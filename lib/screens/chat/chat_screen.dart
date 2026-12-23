@@ -10,6 +10,7 @@ import '../../services/daon_api.dart';
 import '../../services/nickname_service.dart';
 import '../../utils/date_label.dart';
 import '../../widgets/partner_avatar.dart';
+import '../../widgets/soft/soft_motion.dart';
 import '../../widgets/soft_card.dart';
 import '../../widgets/speech_bubble.dart';
 import '../../widgets/state_message.dart';
@@ -196,6 +197,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   final _controller = TextEditingController();
   io.Socket? _socket;
   List<ChatMessage>? _messages;
+  int _settled = 0;
   String? _error;
   bool _connected = false;
 
@@ -260,7 +262,12 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     if (_error != null) setState(() => _error = null);
     try {
       final messages = await _api.messages(widget.roomId);
-      if (mounted) setState(() => _messages = messages);
+      if (mounted) {
+        setState(() {
+          _messages = messages;
+          _settled = messages.length;
+        });
+      }
     } on ApiException catch (error) {
       if (mounted && _messages == null) setState(() => _error = error.message);
     }
@@ -311,6 +318,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
                       messages: messages,
                       myUserId: widget.myUserId,
                       partnerId: widget.partnerId,
+                      settled: _settled,
                     ),
           ),
           _Composer(
@@ -362,9 +370,13 @@ class ChatMessageList extends StatelessWidget {
     required this.messages,
     required this.myUserId,
     required this.partnerId,
-  });
+    int? settled,
+  }) : settled = settled ?? messages.length;
 
   final List<ChatMessage> messages;
+
+  /// 이 순서부터는 화면이 열린 뒤에 온 메시지라 튀어나오며 나타난다
+  final int settled;
   final int myUserId;
   final int partnerId;
 
@@ -399,6 +411,7 @@ class ChatMessageList extends StatelessWidget {
               partnerId: partnerId,
               first: first,
               last: last,
+              animated: index >= settled,
             ),
           ],
         );
@@ -419,6 +432,7 @@ class _Bubble extends StatelessWidget {
     required this.partnerId,
     required this.first,
     required this.last,
+    required this.animated,
   });
 
   final ChatMessage message;
@@ -426,9 +440,11 @@ class _Bubble extends StatelessWidget {
   final int partnerId;
   final bool first;
   final bool last;
+  final bool animated;
 
   @override
   Widget build(BuildContext context) {
+    final bubble = SpeechBubble(message.text, isMine: isMine, first: first);
     return Padding(
       padding: EdgeInsets.only(bottom: last ? 14 : 6),
       child: Row(
@@ -448,7 +464,13 @@ class _Bubble extends StatelessWidget {
               crossAxisAlignment:
                   isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
-                SpeechBubble(message.text, isMine: isMine, first: first),
+                if (animated)
+                  Appear.pop(
+                    origin: isMine ? Alignment.topRight : Alignment.topLeft,
+                    child: bubble,
+                  )
+                else
+                  bubble,
                 if (last)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 5, 4, 0),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../constants/app_colors.dart';
+import '../../constants/app_theme.dart';
 import '../../widgets/daon_logo.dart';
 import '../auth/login_screen.dart';
 import '../auth/signup_screen.dart';
@@ -44,20 +45,22 @@ class SplashScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: AppColors.primary,
-                              minimumSize: size,
+                            style: AppTheme.quietButton(
+                              Colors.white,
+                              foreground: AppColors.primary,
+                            ).copyWith(
+                              minimumSize: const WidgetStatePropertyAll(size),
                             ),
                             onPressed: () => _open(context, const LoginScreen()),
                             child: const Text('로그인', style: label),
                           ),
                           const SizedBox(height: 12),
                           FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF6929A0),
-                              foregroundColor: Colors.white,
-                              minimumSize: size,
+                            style: AppTheme.quietButton(
+                              const Color(0xFF6929A0),
+                              foreground: Colors.white,
+                            ).copyWith(
+                              minimumSize: const WidgetStatePropertyAll(size),
                             ),
                             onPressed:
                                 () => _open(context, const SignupScreen()),

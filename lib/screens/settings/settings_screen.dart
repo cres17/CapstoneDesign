@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../constants/app_colors.dart';
+import '../../constants/app_theme.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/partner_avatar.dart';
@@ -112,7 +113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       userId: _userId,
                       file: _profileImageFile,
                       size: 76,
-                      color: AppColors.primary,
+                      isMe: true,
                     ),
                     const SizedBox(width: 16),
                     Flexible(
@@ -183,10 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 24),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: AppColors.deepPurple,
-            ),
+            style: AppTheme.quietButton(Colors.white),
             onPressed: () => _showLogoutDialog(context),
             child: const Text('로그아웃'),
           ),

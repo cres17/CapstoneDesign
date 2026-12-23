@@ -9,6 +9,7 @@ import '../../services/nickname_service.dart';
 import '../../utils/date_label.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/partner_avatar.dart';
+import '../../widgets/soft/soft_motion.dart';
 import '../../widgets/soft_card.dart';
 import '../../widgets/speech_bubble.dart';
 import '../../widgets/state_message.dart';
@@ -124,7 +125,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                 itemCount: records.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 14),
-                itemBuilder: (_, index) => _buildCard(records[index]),
+                itemBuilder:
+                    (_, index) => Appear.rise(
+                      order: index,
+                      child: _buildCard(records[index]),
+                    ),
               ),
     );
   }
@@ -158,7 +163,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     final failed = record['failed'] == true;
     final header = Row(
       children: [
-        const PersonBadge(size: 44, color: AppColors.rose),
+        const PersonBadge(size: 50, isMe: false),
         const SizedBox(width: 13),
         Expanded(
           child: Column(

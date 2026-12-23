@@ -13,6 +13,7 @@ import 'package:capstone_porj/screens/main/main_screen.dart';
 import 'package:capstone_porj/screens/prediction/prediction_screen.dart';
 import 'package:capstone_porj/screens/settings/settings_screen.dart';
 import 'package:capstone_porj/screens/splash/splash_screen.dart';
+import 'package:capstone_porj/widgets/soft/couple_stage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -106,6 +107,11 @@ void main() {
           ),
         ),
     '12-settings': () => app(const SettingsScreen(), tab: true),
+    '13-finding':
+        () => app(const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: CoupleWaiting()),
+        ), tab: true),
   };
 
   for (final MapEntry(key: name, value: build) in screens.entries) {
@@ -138,4 +144,31 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  // 연결 버튼을 누른 뒤 두 사람이 걸어와 만나는 장면을 차례로 남긴다
+  testWidgets('meeting', skip: !enabled, (tester) async {
+    tester.view.physicalSize = const Size(684, 640);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      app(
+        Center(child: CoupleStage(onCall: () {})),
+        tab: true,
+        animate: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    tester.state<CoupleStageState>(find.byType(CoupleStage)).start();
+    for (var frame = 0; frame <= 78; frame++) {
+      if (frame % 13 == 0) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('shots/14-meeting-${frame ~/ 13}.png'),
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox());
+  });
 }

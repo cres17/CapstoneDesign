@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../constants/app_colors.dart';
 import '../../models/date_spot.dart';
 import '../../services/daon_api.dart';
-import '../../widgets/between_us.dart';
 import '../../widgets/busy_button.dart';
 import '../../widgets/partner_avatar.dart';
+import '../../widgets/soft/middle_point_stage.dart';
+import '../../widgets/soft/soft_motion.dart';
+import '../../widgets/soft/soft_panel.dart';
+import '../../widgets/soft/soft_shapes.dart';
 import '../../widgets/soft_card.dart';
 import '../../widgets/state_message.dart';
 import '../../widgets/tag.dart';
@@ -72,6 +74,10 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
 
   Future<void> _recommend() async {
     if (_loading) return;
+    final met =
+        MediaQuery.disableAnimationsOf(context)
+            ? Future<void>.value()
+            : Future<void>.delayed(Walk.duration);
     setState(() {
       _loading = true;
       _error = null;
@@ -95,6 +101,8 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
         (mine.latitude + latitude) / 2,
         (mine.longitude + longitude) / 2,
       );
+      // 금방 찾았어도 두 사람이 만나는 장면은 끝까지 보여 준다
+      await met;
       if (!mounted) return;
       setState(() {
         _partner = partner;
@@ -171,9 +179,7 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
                 label: const Text('다시 추천'),
               ),
       child:
-          _loading
-              ? const Center(child: CircularProgressIndicator())
-              : spots == null
+          _loading || spots == null
               ? _buildIntro()
               : spots.isEmpty
               ? const StateMessage(
@@ -196,9 +202,12 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
                     );
                   }
                   final spot = spots[index - 1];
-                  return DatePlaceCard(
-                    spot: spot,
-                    onOpenMap: () => _openMap(spot),
+                  return Appear.rise(
+                    order: index - 1,
+                    child: DatePlaceCard(
+                      spot: spot,
+                      onOpenMap: () => _openMap(spot),
+                    ),
                   );
                 },
               ),
@@ -210,8 +219,8 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
       children: [
         Expanded(
           child:
-              _error == null
-                  ? const _MiddlePoint()
+              _loading || _error == null
+                  ? _MiddlePoint(searching: _loading)
                   : StateMessage(
                     icon: Icons.info_outline_rounded,
                     title: '아직 추천할 수 없어요',
@@ -235,59 +244,37 @@ class _DateRecommendationScreenState extends State<DateRecommendationScreen> {
   }
 }
 
-/// 두 사람 사이의 식당을 찾아 준다는 안내.
+/// 두 사람 사이의 식당을 찾아 준다는 안내. 찾는 동안 두 사람이 가운데로 걸어온다.
 class _MiddlePoint extends StatelessWidget {
-  const _MiddlePoint();
+  const _MiddlePoint({required this.searching});
+
+  final bool searching;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         child: Column(
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 300),
-              child: BetweenUs(
-                height: 172,
-                lineY: 116,
-                child: Stack(
-                  alignment: Alignment.topCenter,
-                  children: const [
-                    SizedBox(width: 120, height: 122),
-                    Icon(
-                      Icons.location_on_rounded,
-                      size: 128,
-                      color: AppColors.pink,
-                    ),
-                    Positioned(
-                      top: 24,
-                      child: CircleAvatar(
-                        radius: 24,
-                        backgroundColor: Colors.white,
-                        child: Icon(
-                          Icons.restaurant_rounded,
-                          size: 28,
-                          color: AppColors.pink,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
+            MiddlePointStage(searching: searching),
+            const SizedBox(height: 20),
             Text(
               '두 사람의 중간에서\n만날 곳을 찾아드려요',
               textAlign: TextAlign.center,
               style: text.headlineSmall,
             ),
             const SizedBox(height: 6),
-            Text(
-              '내 위치와 상대 위치의 가운데에서\n가까운 맛집을 추천해요',
-              textAlign: TextAlign.center,
-              style: text.bodySmall,
+            Semantics(
+              liveRegion: searching,
+              child: Text(
+                searching
+                    ? '두 사람의 가운데를 찾고 있어요'
+                    : '내 위치와 상대 위치의 가운데에서 가까운 맛집을 추천해요',
+                textAlign: TextAlign.center,
+                style: text.bodySmall,
+              ),
             ),
           ],
         ),
@@ -319,21 +306,30 @@ class DatePlaceCard extends StatelessWidget {
         children: [
           AspectRatio(
             aspectRatio: 1,
-            child:
-                image == null
-                    ? placeholder
-                    : Image.network(
-                      image,
-                      fit: BoxFit.cover,
-                      excludeFromSemantics: true,
-                      errorBuilder: (_, _, _) => placeholder,
-                      loadingBuilder:
-                          (_, child, progress) =>
-                              progress == null ? child : placeholder,
-                    ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (image == null)
+                  placeholder
+                else
+                  Image.network(
+                    image,
+                    fit: BoxFit.cover,
+                    excludeFromSemantics: true,
+                    errorBuilder: (_, _, _) => placeholder,
+                    loadingBuilder:
+                        (_, child, progress) =>
+                            progress == null ? child : placeholder,
+                  ),
+                const Align(
+                  alignment: Alignment.bottomCenter,
+                  child: WaveEdge(),
+                ),
+              ],
+            ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -357,15 +353,17 @@ class DatePlaceCard extends StatelessWidget {
                       runSpacing: 7,
                       children: [Tag('#데이트'), Tag('#맛집')],
                     ),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(64, 46),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        textStyle: text.labelLarge?.copyWith(fontSize: 15),
+                    Squish(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(64, 46),
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          textStyle: text.labelLarge?.copyWith(fontSize: 15),
+                        ),
+                        onPressed: onOpenMap,
+                        icon: const Icon(Icons.location_on_rounded, size: 20),
+                        label: const Text('위치 보기'),
                       ),
-                      onPressed: onOpenMap,
-                      icon: const Icon(Icons.location_on_rounded, size: 20),
-                      label: const Text('위치 보기'),
                     ),
                   ],
                 ),

@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../constants/app_colors.dart';
+import '../constants/app_theme.dart';
 import '../models/relationship.dart';
 import '../services/daon_api.dart';
 import '../services/nickname_service.dart';
 import '../widgets/busy_button.dart';
 import '../widgets/partner_avatar.dart';
 import '../widgets/relationship_steps.dart';
+import '../widgets/soft/couple_stage.dart';
+import '../widgets/soft/soft_motion.dart';
 import '../widgets/soft_card.dart';
 import '../widgets/state_message.dart';
 
@@ -73,28 +77,15 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
   }
 
   Future<void> _ask(Relationship partner) async {
-    final agree = await showDialog<bool>(
+    final agree = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
+      ),
       builder:
-          (context) => AlertDialog(
-            title: Text(partner.step == 1 ? '사진 공개' : '데이트'),
-            content: Text(
-              '${partner.partnerAgreed ? '상대방이 이미 동의했어요. ' : ''}${partner.question}\n\n'
-              '거절하면 두 사람의 통화내역이 지워지고 되돌릴 수 없어요.',
-            ),
-            actions: [
-              TextButton(
-                style: TextButton.styleFrom(foregroundColor: AppColors.error),
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('거절'),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(minimumSize: const Size(88, 48)),
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('동의'),
-              ),
-            ],
-          ),
+          (_) => _AnswerSheet(name: _nameOf(partner), relationship: partner),
     );
     if (agree == null || !mounted) return;
     setState(() => _answering = partner.partnerId);
@@ -158,7 +149,12 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
                   itemCount: partners.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 14),
-                  itemBuilder: (_, index) => _buildCard(partners[index]),
+                  itemBuilder:
+                      (_, index) => Appear.rise(
+                        key: ValueKey(partners[index].partnerId),
+                        order: index,
+                        child: _buildCard(partners[index]),
+                      ),
                 ),
               ),
     );
@@ -197,7 +193,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 2),
           RelationshipSteps(step: partner.step),
           const SizedBox(height: 14),
           Text(partner.guide, style: text.bodyMedium),
@@ -210,6 +206,73 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// 사진 공개나 데이트에 동의할지 묻는 창. 닫으면 답하지 않은 것이다.
+class _AnswerSheet extends StatelessWidget {
+  const _AnswerSheet({required this.name, required this.relationship});
+
+  final String name;
+  final Relationship relationship;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const CoupleWaiting(searching: false),
+            const SizedBox(height: 4),
+            Text(
+              relationship.question,
+              textAlign: TextAlign.center,
+              style: text.headlineSmall?.copyWith(fontSize: 21),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${relationship.partnerAgreed ? '$name님은 이미 동의했어요.\n' : ''}'
+              '거절하면 두 사람의 통화내역이 지워지고 되돌릴 수 없어요.',
+              textAlign: TextAlign.center,
+              style: text.bodySmall,
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: Squish(
+                    child: FilledButton(
+                      style: AppTheme.quietButton(
+                        AppColors.lavender,
+                        foreground: AppColors.error,
+                      ),
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('거절'),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Squish(
+                    child: FilledButton(
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.pop(context, true);
+                      },
+                      child: const Text('동의'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

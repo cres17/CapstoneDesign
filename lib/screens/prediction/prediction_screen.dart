@@ -9,6 +9,7 @@ import '../../services/prediction_storage_service.dart';
 import '../../utils/date_label.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/hearts.dart';
+import '../../widgets/soft/soft_panel.dart';
 import '../../widgets/state_message.dart';
 import '../call_history_screen.dart' show NicknameLoader;
 
@@ -109,16 +110,14 @@ class _PredictionScreenState extends State<PredictionScreen> {
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
-          Container(
-            decoration: const BoxDecoration(
-              color: AppColors.lavender,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(36)),
-            ),
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 40),
-            child: _CurrentResult(
-              name: _nameOf(current),
-              record: current,
-              score: score,
+          WavePanel(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
+              child: _CurrentResult(
+                name: _nameOf(current),
+                record: current,
+                score: score,
+              ),
             ),
           ),
           Padding(
@@ -325,7 +324,7 @@ class _PastResult extends StatelessWidget {
           ),
           child: Row(
             children: [
-              MiniHeart(size: 42, level: (score ?? 0) / 100),
+              MiniHeart(size: 44, level: (score ?? 0) / 100, live: true),
               const SizedBox(width: 15),
               Expanded(
                 child: Column(
