@@ -5,6 +5,10 @@ import 'package:http_parser/http_parser.dart';
 import 'package:capstone_porj/config/app_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:capstone_porj/services/api_auth.dart';
+import 'package:capstone_porj/services/seen_steps.dart';
+
+/// 내 사용자 id와 이 기기에 있는 내 사진.
+typedef MyPhoto = ({int? userId, File? file});
 
 class AuthService {
   /// 이 기기에서 올린 내 프로필 사진의 경로
@@ -128,6 +132,7 @@ class AuthService {
     await prefs.remove('gender');
     // 남겨 두면 다음에 로그인한 계정의 사진으로 보인다
     await prefs.remove(profileImagePathKey);
+    await SeenSteps.clear();
   }
 
   /// 가입 화면의 성별('남성'/'여성')을 예측 서버 형식('male'/'female')으로 바꾼다.
@@ -195,6 +200,17 @@ class AuthService {
     } catch (_) {
       return '서버에 연결할 수 없습니다.';
     }
+  }
+
+  /// 내 프로필에 쓸 사용자 id와 이 기기에 있는 사진.
+  static Future<MyPhoto> myPhoto() async {
+    final prefs = await SharedPreferences.getInstance();
+    final path = prefs.getString(profileImagePathKey);
+    final file = path == null ? null : File(path);
+    return (
+      userId: prefs.getInt('user_id'),
+      file: file != null && await file.exists() ? file : null,
+    );
   }
 
   // SharedPreferences에서 user_id를 가져오는 함수

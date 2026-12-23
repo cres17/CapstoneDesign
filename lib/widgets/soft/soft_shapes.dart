@@ -153,6 +153,7 @@ void paintWalker(
 /// 눈가리개를 한 사람. 100×120 그림의 위 가운데가 [top]에 온다.
 ///
 /// 나는 보라, 상대는 분홍이다. [facesRight]는 보는 방향, [bob]은 고개의 흔들림이다.
+/// [veil]이 1이면 눈을 가리고, 0에 가까울수록 눈가리개가 흘러내려 사라진다.
 void paintPerson(
   Canvas canvas,
   Offset top,
@@ -160,6 +161,7 @@ void paintPerson(
   required bool isMe,
   required bool facesRight,
   double bob = 0,
+  double veil = 1,
 }) {
   final hair = Paint()..color = isMe ? AppColors.deepPurple : AppColors.rose;
   Path shape(double x, double y, List<List<double>> curves) {
@@ -214,17 +216,37 @@ void paintPerson(
         [50, 34, 40, 39, 27, 44],
       ]),
       hair,
-    )
-    // 눈가리개
-    ..drawPath(
-      shape(27, 41, const [
-        [40, 46, 62, 46, 79, 39],
-        [80, 44, 80, 48, 79, 53],
-        [62, 60, 42, 60, 28, 55],
-        [26, 50, 26, 46, 27, 41],
-      ]),
-      Paint()..color = Colors.white,
     );
+  if (veil < 1) {
+    for (final eye in const [Offset(47, 51), Offset(66, 50.5)]) {
+      canvas
+        ..drawOval(Rect.fromCenter(center: eye, width: 6.2, height: 8.4), hair)
+        ..drawCircle(
+          eye + const Offset(1.2, -1.6),
+          1.1,
+          Paint()..color = Colors.white,
+        );
+    }
+  }
+  if (veil > 0) {
+    canvas
+      ..save()
+      ..translate(53, 50 + (1 - veil) * 46)
+      ..rotate((1 - veil) * 0.5)
+      ..translate(-53, -50)
+      // 눈가리개
+      ..drawPath(
+        shape(27, 41, const [
+          [40, 46, 62, 46, 79, 39],
+          [80, 44, 80, 48, 79, 53],
+          [62, 60, 42, 60, 28, 55],
+          [26, 50, 26, 46, 27, 41],
+        ]),
+        Paint()
+          ..color = Colors.white.withValues(alpha: (veil * 1.4).clamp(0.0, 1.0)),
+      )
+      ..restore();
+  }
   final cheek =
       Paint()..color = isMe ? const Color(0xBFE3B5EE) : const Color(0xBFFFB3C7);
   canvas

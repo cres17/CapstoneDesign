@@ -39,15 +39,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadUserInfo() async {
     final prefs = await SharedPreferences.getInstance();
-    final path = prefs.getString(AuthService.profileImagePathKey);
-    final file =
-        (path != null && await File(path).exists()) ? File(path) : null;
+    final photo = await AuthService.myPhoto();
     if (!mounted) return;
     setState(() {
-      _userId = prefs.getInt('user_id');
+      _userId = photo.userId;
       _nickname = prefs.getString('nickname') ?? '';
       _username = prefs.getString('username') ?? '';
-      _profileImageFile = file;
+      _profileImageFile = photo.file;
     });
   }
 

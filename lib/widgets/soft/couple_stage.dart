@@ -105,6 +105,7 @@ class CoupleStageState extends State<CoupleStage> {
     // 아래 '상대방과 연결하기' 버튼과 같은 동작이라 화면 낭독기에는 버튼만 알린다
     return ExcludeSemantics(
       child: SizedBox(
+        width: double.infinity,
         height: CoupleStage.height,
         child: Stack(
           alignment: Alignment.center,

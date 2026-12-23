@@ -10,6 +10,7 @@ import 'package:capstone_porj/screens/call_history_screen.dart';
 import 'package:capstone_porj/screens/chat/chat_screen.dart';
 import 'package:capstone_porj/screens/date_recommendation/date_recommendation_screen.dart';
 import 'package:capstone_porj/screens/main/main_screen.dart';
+import 'package:capstone_porj/screens/milestone_screen.dart';
 import 'package:capstone_porj/screens/prediction/prediction_screen.dart';
 import 'package:capstone_porj/screens/settings/settings_screen.dart';
 import 'package:capstone_porj/screens/splash/splash_screen.dart';
@@ -23,6 +24,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/screen_fixture.dart';
 
 Future<Coordinates> _here() async => (latitude: 37.5, longitude: 127.0);
+
+Widget _milestone({required int step}) => MilestoneScreen(
+  me: (userId: 1, file: null),
+  partnerId: 2,
+  partnerName: '이름이아주아주긴상대방',
+  step: step,
+);
 
 void main() {
   setUp(() {
@@ -74,6 +82,8 @@ void main() {
       true,
     ),
     '설정': (() => const SettingsScreen(), true),
+    '사진이 공개된 순간': (() => _milestone(step: 2), false),
+    '데이트에 동의한 순간': (() => _milestone(step: 3), false),
   };
   for (final (size, scale) in [
     (const Size(320, 568), 1.0),
@@ -134,6 +144,105 @@ void main() {
         sent.where((request) => request.url.path.startsWith('/call-history/')),
         hasLength(2),
       );
+    });
+
+    testWidgets('애니메이션이 켜져 있어도 목록은 멈춰 있다', (tester) async {
+      await tester.pumpWidget(
+        app(
+          CallHistoryScreen(api: fakeApi(), loadNicknames: loadNicknames),
+          tab: true,
+          animate: true,
+        ),
+      );
+      // 계속 움직이는 그림이 있으면 여기서 끝나지 않는다
+      await tester.pumpAndSettle();
+      expect(find.text('통화 2회'), findsOneWidget);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('서로 동의하면 사진이 공개되는 순간을 한 번만 보여 준다', (tester) async {
+      var step = 1;
+      Widget screen(Key key) => app(
+        CallHistoryScreen(
+          key: key,
+          api: fakeApi(
+            overrides: {
+              '/call-history/':
+                  (_) => json({
+                    'partners': [
+                      {
+                        'partner_id': 2,
+                        'count': '2',
+                        'step': step,
+                        'my_agree': step - 1,
+                        'partner_agree': 1,
+                      },
+                    ],
+                  }),
+              '/call-partner/step': (_) {
+                step = 2;
+                return json({'success': true, 'step': step});
+              },
+            },
+          ),
+          loadNicknames: loadNicknames,
+        ),
+        tab: true,
+        animate: true,
+      );
+      Future<void> settle() async {
+        await tester.pumpAndSettle();
+        await tester.pump(MilestoneScreen.photoWait);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(screen(const ValueKey('처음')));
+      await settle();
+      expect(find.byType(MilestoneScreen), findsNothing);
+
+      await tester.tap(find.text('사진 공개에 답하기'));
+      await settle();
+      await tester.tap(find.widgetWithText(FilledButton, '동의'));
+      await settle();
+      expect(find.text('서로의 사진이\n공개됐어요'), findsOneWidget);
+      expect(find.text('이제 민들레님의 얼굴을 볼 수 있어요'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('확인'));
+      await settle();
+      expect(find.byType(MilestoneScreen), findsNothing);
+      expect(find.bySemanticsLabel('3단계 중 2단계, 사진 공개'), findsOneWidget);
+      expect(find.text('데이트에 답하기'), findsOneWidget);
+
+      await tester.pumpWidget(screen(const ValueKey('다시')));
+      await settle();
+      expect(find.byType(MilestoneScreen), findsNothing);
+    });
+
+    testWidgets('먼저 동의한 사람은 다음에 열 때 보고 채팅으로 이어 간다', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'user_id': 1,
+        'jwtToken': 'token',
+        'seen_relationship_steps': jsonEncode({'2': 1, '3': 2, '4': 2}),
+      });
+      var opened = 0;
+      await tester.pumpWidget(
+        app(
+          CallHistoryScreen(
+            api: fakeApi(),
+            loadNicknames: loadNicknames,
+            onOpenChat: () => opened++,
+          ),
+          tab: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('서로 데이트에\n동의했어요'), findsOneWidget);
+      expect(find.text('노을'), findsOneWidget);
+      await tester.tap(find.text('채팅하기'));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(find.byType(MilestoneScreen), findsNothing);
     });
 
     testWidgets('불러오지 못하면 이유와 다시 시도를 보여 준다', (tester) async {

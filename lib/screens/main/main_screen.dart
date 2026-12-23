@@ -30,13 +30,18 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _selectedIndex = 0;
 
-  static const List<Widget> _pages = [
-    MainHomePage(),
-    CallHistoryScreen(),
-    DateRecommendationScreen(),
-    ChatScreen(),
-    SettingsScreen(),
-  ];
+  void _select(int index) => setState(() => _selectedIndex = index);
+
+  Widget _buildPage() => switch (_selectedIndex) {
+    1 => CallHistoryScreen(
+      onOpenPlaces: () => _select(2),
+      onOpenChat: () => _select(3),
+    ),
+    2 => const DateRecommendationScreen(),
+    3 => const ChatScreen(),
+    4 => const SettingsScreen(),
+    _ => const MainHomePage(),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +66,7 @@ class _MainScreenState extends State<MainScreen> {
             ),
         child: KeyedSubtree(
           key: ValueKey(_selectedIndex),
-          child: _pages[_selectedIndex],
+          child: _buildPage(),
         ),
       ),
       bottomNavigationBar: ClipRRect(
@@ -70,7 +75,7 @@ class _MainScreenState extends State<MainScreen> {
           selectedIndex: _selectedIndex,
           onDestinationSelected: (index) {
             HapticFeedback.selectionClick();
-            setState(() => _selectedIndex = index);
+            _select(index);
           },
           destinations: const [
             _Destination('home', '홈'),

@@ -10,6 +10,7 @@ import 'package:capstone_porj/screens/call_history_screen.dart';
 import 'package:capstone_porj/screens/chat/chat_screen.dart';
 import 'package:capstone_porj/screens/date_recommendation/date_recommendation_screen.dart';
 import 'package:capstone_porj/screens/main/main_screen.dart';
+import 'package:capstone_porj/screens/milestone_screen.dart';
 import 'package:capstone_porj/screens/prediction/prediction_screen.dart';
 import 'package:capstone_porj/screens/settings/settings_screen.dart';
 import 'package:capstone_porj/screens/splash/splash_screen.dart';
@@ -113,6 +114,19 @@ void main() {
           padding: EdgeInsets.all(24),
           child: Center(child: CoupleWaiting()),
         ), tab: true),
+    for (final (name, step) in const [
+      ('16-photos-open', 2),
+      ('17-date-agreed', 3),
+    ])
+      name:
+          () => app(
+            MilestoneScreen(
+              me: (userId: 1, file: null),
+              partnerId: 2,
+              partnerName: '민들레',
+              step: step,
+            ),
+          ),
   };
 
   for (final MapEntry(key: name, value: build) in screens.entries) {

@@ -4,15 +4,18 @@ import 'package:flutter/services.dart';
 import '../constants/app_colors.dart';
 import '../constants/app_theme.dart';
 import '../models/relationship.dart';
+import '../services/auth_service.dart';
 import '../services/daon_api.dart';
 import '../services/nickname_service.dart';
+import '../services/seen_steps.dart';
 import '../widgets/busy_button.dart';
 import '../widgets/partner_avatar.dart';
+import '../widgets/portrait_pair.dart';
 import '../widgets/relationship_steps.dart';
-import '../widgets/soft/couple_stage.dart';
 import '../widgets/soft/soft_motion.dart';
 import '../widgets/soft_card.dart';
 import '../widgets/state_message.dart';
+import 'milestone_screen.dart';
 
 typedef NicknameLoader =
     Future<Map<String, String>> Function(Iterable<String> userIds);
@@ -22,10 +25,16 @@ class CallHistoryScreen extends StatefulWidget {
     super.key,
     this.api,
     this.loadNicknames = NicknameService.load,
+    this.onOpenChat,
+    this.onOpenPlaces,
   });
 
   final DaonApi? api;
   final NicknameLoader loadNicknames;
+
+  /// 서로 데이트에 동의한 뒤 이어서 갈 탭
+  final VoidCallback? onOpenChat;
+  final VoidCallback? onOpenPlaces;
 
   @override
   State<CallHistoryScreen> createState() => _CallHistoryScreenState();
@@ -35,6 +44,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
   late final DaonApi _api = widget.api ?? DaonApi();
   List<Relationship>? _partners;
   Map<String, String> _nicknames = {};
+  MyPhoto _me = (userId: null, file: null);
   String? _error;
   int? _answering;
 
@@ -44,28 +54,67 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
     _load();
   }
 
-  Future<void> _load() async {
+  /// 목록을 불러온다. 그사이 단계가 오른 상대가 있으면 그 순간을 먼저 보여 주고 true를 돌려준다.
+  Future<bool> _load() async {
     if (_error != null) setState(() => _error = null);
     try {
       final partners = await _api.relationships();
       final nicknames = await widget.loadNicknames(
         partners.map((partner) => '${partner.partnerId}'),
       );
-      if (!mounted) return;
-      setState(() {
-        _partners = partners;
-        _nicknames = nicknames;
-      });
+      final me = await AuthService.myPhoto();
+      // 화면을 떠났으면 보여 주지 못한 순간을 본 것으로 적지 않는다
+      if (!mounted) return false;
+      final advanced = await SeenSteps.update(partners);
+      if (!mounted) return false;
+      _nicknames = nicknames;
+      _me = me;
+      (Relationship, MilestoneChoice?)? last;
+      for (final partner in advanced) {
+        last = (partner, await _celebrate(partner));
+        if (!mounted) return true;
+      }
+      // 돌아온 뒤에 바꿔야 길이 이어지는 것이 보인다
+      setState(() => _partners = partners);
+      switch (last) {
+        case (final partner, MilestoneChoice.photo):
+          _showPhoto(partner);
+        case (_, MilestoneChoice.chat):
+          widget.onOpenChat?.call();
+        case (_, MilestoneChoice.places):
+          widget.onOpenPlaces?.call();
+        case _:
+      }
+      return last != null;
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       // 이미 보이는 목록은 지우지 않는다
       if (_partners == null) {
         setState(() => _error = error.message);
       } else {
         _showMessage(error.message);
       }
+      return false;
     }
   }
+
+  Future<MilestoneChoice?> _celebrate(Relationship partner) =>
+      Navigator.of(context, rootNavigator: true).push(
+        PageRouteBuilder<MilestoneChoice>(
+          fullscreenDialog: true,
+          transitionDuration: const Duration(milliseconds: 320),
+          pageBuilder:
+              (_, _, _) => MilestoneScreen(
+                me: _me,
+                partnerId: partner.partnerId,
+                partnerName: _nameOf(partner),
+                step: partner.step,
+              ),
+          transitionsBuilder:
+              (_, animation, _, child) =>
+                  FadeTransition(opacity: animation, child: child),
+        ),
+      );
 
   String _nameOf(Relationship partner) =>
       _nicknames['${partner.partnerId}'] ?? NicknameService.unknown;
@@ -85,15 +134,20 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
       ),
       builder:
-          (_) => _AnswerSheet(name: _nameOf(partner), relationship: partner),
+          (_) => _AnswerSheet(
+            me: _me,
+            name: _nameOf(partner),
+            relationship: partner,
+          ),
     );
     if (agree == null || !mounted) return;
     setState(() => _answering = partner.partnerId);
     try {
       await _api.answer(partner, agree: agree);
       if (!mounted) return;
+      final advanced = await _load();
+      if (!mounted || advanced) return;
       _showMessage(agree ? '동의했어요.' : '거절했어요. 목록에서 지웠습니다.');
-      await _load();
     } on ApiException catch (error) {
       if (mounted) _showMessage(error.message);
     } finally {
@@ -106,21 +160,36 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
       context: context,
       builder:
           (context) => Dialog(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(34),
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(24),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(context).height * 0.6,
+                      ),
+                      child: ProfilePhoto(userId: partner.partnerId),
+                    ),
                   ),
-                  child: ProfilePhoto(userId: partner.partnerId),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('닫기'),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  Text(
+                    _nameOf(partner),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('닫기'),
+                  ),
+                ],
+              ),
             ),
           ),
     );
@@ -178,6 +247,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                   onTap: photo ? () => _showPhoto(partner) : null,
                   child: ProfileAvatar(
                     userId: photo ? partner.partnerId : null,
+                    veil: photo ? 0 : 1,
                   ),
                 ),
               ),
@@ -193,7 +263,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 10),
           RelationshipSteps(step: partner.step),
           const SizedBox(height: 14),
           Text(partner.guide, style: text.bodyMedium),
@@ -213,14 +283,21 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
 
 /// 사진 공개나 데이트에 동의할지 묻는 창. 닫으면 답하지 않은 것이다.
 class _AnswerSheet extends StatelessWidget {
-  const _AnswerSheet({required this.name, required this.relationship});
+  const _AnswerSheet({
+    required this.me,
+    required this.name,
+    required this.relationship,
+  });
 
+  final MyPhoto me;
   final String name;
   final Relationship relationship;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final portrait =
+        relationship.photosVisible ? Portrait.open : Portrait.hidden;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
@@ -228,8 +305,17 @@ class _AnswerSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const CoupleWaiting(searching: false),
-            const SizedBox(height: 4),
+            SizedBox(
+              height: 190,
+              child: PortraitPair(
+                me: me,
+                partnerId: relationship.partnerId,
+                partnerName: name,
+                mine: portrait,
+                theirs: portrait,
+              ),
+            ),
+            const SizedBox(height: 14),
             Text(
               relationship.question,
               textAlign: TextAlign.center,
