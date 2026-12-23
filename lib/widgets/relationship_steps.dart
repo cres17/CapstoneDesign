@@ -15,6 +15,7 @@ class RelationshipSteps extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      container: true,
       label: '${names.length}단계 중 $step단계, ${names[step - 1]}',
       excludeSemantics: true,
       child: Container(
