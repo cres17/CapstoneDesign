@@ -11,7 +11,11 @@ import 'soft_shapes.dart';
 ///
 /// [searching]이면 두 사람이 길을 따라 걸어와 핀 안으로 쏙 들어간다.
 class MiddlePointStage extends StatefulWidget {
-  const MiddlePointStage({super.key, required this.searching});
+  const MiddlePointStage({
+    super.key,
+    required this.searching,
+    required this.partnerName,
+  });
 
   static const height = 270.0;
 
@@ -19,6 +23,7 @@ class MiddlePointStage extends StatefulWidget {
   static const arrival = Duration(milliseconds: 2000);
 
   final bool searching;
+  final String partnerName;
 
   @override
   State<MiddlePointStage> createState() => _MiddlePointStageState();
@@ -257,14 +262,52 @@ class _MiddlePointStageState extends State<MiddlePointStage> {
     canvas.restore();
   }
 
+  /// 서 있는 사람의 발밑에 적는 이름. 걷기 시작하면 사라진다.
+  Widget _buildName(String name, Color color) => SizedBox(
+    width: 92,
+    child: Text(
+      name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+        fontSize: 14.5,
+        color: color,
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: GestureDetector(
       onTap: _jump,
-      child: SoftCanvas(
-        size: const Size(double.infinity, MiddlePointStage.height),
-        onTick: _tick,
-        onPaint: _paint,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          SoftCanvas(
+            size: const Size(double.infinity, MiddlePointStage.height),
+            onTick: _tick,
+            onPaint: _paint,
+          ),
+          // 두 사람은 양 끝에서 38만큼 안쪽에 서 있다
+          Positioned(
+            left: -8,
+            right: -8,
+            top: MiddlePointStage.height * 0.5 + 58,
+            child: AnimatedOpacity(
+              opacity: widget.searching ? 0 : 1,
+              duration:
+                  _still ? Duration.zero : const Duration(milliseconds: 200),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _buildName('나', AppColors.primary),
+                  _buildName(widget.partnerName, AppColors.rose),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     ),
   );

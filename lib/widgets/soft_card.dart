@@ -38,11 +38,15 @@ class TabPage extends StatelessWidget {
     super.key,
     required this.title,
     required this.child,
+    this.heading,
     this.trailing,
     this.showBack = false,
   });
 
   final String title;
+
+  /// 글자만으로 부족할 때 [title] 대신 보여 줄 제목
+  final Widget? heading;
 
   /// 탭이 아니라 다른 화면 위에 열었을 때 뒤로 가는 버튼을 보여 준다.
   final bool showBack;
@@ -66,10 +70,12 @@ class TabPage extends StatelessWidget {
                   Expanded(
                     child: Semantics(
                       header: true,
-                      child: Text(
-                        title,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
+                      child:
+                          heading ??
+                          Text(
+                            title,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
                     ),
                   ),
                   if (trailing != null) trailing!,

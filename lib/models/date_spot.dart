@@ -20,6 +20,9 @@ class DatePartner {
   final String nickname;
   final double? latitude;
   final double? longitude;
+
+  /// 위치를 모르면 두 사람의 가운데를 찾을 수 없다.
+  bool get hasLocation => latitude != null && longitude != null;
 }
 
 /// 데이트 장소의 종류. [type]은 TourAPI의 콘텐츠 종류 번호이고, 음식점과 카페는 번호가 같다.

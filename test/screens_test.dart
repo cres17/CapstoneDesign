@@ -127,7 +127,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         expect(tester.takeException(), isNull);
         if (name == '데이트 장소') {
-          await tester.tap(find.text('데이트장소 추천'));
+          await tester.tap(find.text('노을님과 만날 곳 찾기'));
           await tester.pumpAndSettle();
           expect(find.byType(DatePlaceCard), findsWidgets);
           expect(tester.takeException(), isNull);
@@ -456,11 +456,16 @@ void main() {
       DaonApi api, {
       Future<bool> Function(Uri uri)? openMap,
       List<(int, String)>? opened,
+      int? partnerId,
+      bool fixedPartner = false,
+      String partner = '노을',
     }) async {
       await tester.pumpWidget(
         app(
           DateRecommendationScreen(
             api: api,
+            partnerId: partnerId,
+            fixedPartner: fixedPartner,
             locate: _here,
             openMap: openMap ?? (_) async => true,
             openChat: _recordChat(opened ?? []),
@@ -468,7 +473,8 @@ void main() {
           tab: true,
         ),
       );
-      await tester.tap(find.text('데이트장소 추천'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('$partner님과 만날 곳 찾기'));
       await tester.pumpAndSettle();
     }
 
@@ -509,9 +515,10 @@ void main() {
       await open(tester, fakeApi(sent: sent), opened: opened);
       await tester.tap(find.text('한강 국수'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('채팅에 공유하기'));
+      expect(find.text('노을님과 갈 곳'), findsOneWidget);
+      await tester.tap(find.text('노을님에게 공유하기'));
       await tester.pumpAndSettle();
-      expect(find.text('노을님과의 채팅방으로 보내요'), findsOneWidget);
+      expect(find.text('둘만의 채팅방으로 보내요'), findsOneWidget);
       await tester.enterText(find.byType(TextField).last, ' 여기 어때요? ');
       await tester.tap(find.text('보내기'));
       await tester.pumpAndSettle();
@@ -523,6 +530,69 @@ void main() {
         'message': '여기 어때요?',
       });
       expect(opened, [(4, '노을')]);
+    });
+
+    testWidgets('상대가 여럿이면 누구와 갈지 고르고, 보다가 바꾼다', (tester) async {
+      _useTallScreen(tester);
+      final sent = <http.Request>[];
+      await tester.pumpWidget(
+        app(
+          DateRecommendationScreen(api: fakeApi(sent: sent), locate: _here),
+          tab: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('누구와 만날까요?'), findsOneWidget);
+      await tester.tap(find.text('바다결'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('바다결님과 만날 곳 찾기'));
+      await tester.pumpAndSettle();
+      expect(find.text('바다결님과 갈 곳'), findsOneWidget);
+      double lat() => double.parse(sent.last.url.queryParameters['lat']!);
+      expect(lat(), closeTo(37.45, 0.0001));
+
+      await tester.enterText(find.byType(TextField), '한강');
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePlaceCard), findsOneWidget);
+      await tester.tap(find.text('바다결님과 갈 곳'));
+      await tester.pumpAndSettle();
+      expect(find.text('보는 중'), findsOneWidget);
+      await tester.tap(find.text('노을'));
+      await tester.pumpAndSettle();
+      // 새 상대와의 가운데에서 다시 찾고, 앞 상대에게 쓰던 검색어는 지운다
+      expect(find.text('노을님과 갈 곳'), findsOneWidget);
+      expect(lat(), closeTo(37.55, 0.0001));
+      expect(find.byType(DatePlaceCard), findsNWidgets(3));
+    });
+
+    testWidgets('채팅방에서 열면 그 상대로 정해져 있다', (tester) async {
+      _useTallScreen(tester);
+      await open(
+        tester,
+        fakeApi(),
+        partnerId: 5,
+        fixedPartner: true,
+        partner: '바다결',
+      );
+      expect(find.text('바다결님과 갈 곳'), findsOneWidget);
+      expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
+    });
+
+    testWidgets('함께 갈 상대가 없으면 어떻게 생기는지 알린다', (tester) async {
+      await tester.pumpWidget(
+        app(
+          DateRecommendationScreen(
+            api: fakeApi(
+              overrides: {
+                '/date-partners/': (_) => json({'partners': <Object>[]}),
+              },
+            ),
+          ),
+          tab: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('함께 갈 상대가 아직 없어요'), findsOneWidget);
     });
 
     testWidgets('검색과 필터로 고르고, 없으면 조건을 지울 수 있다', (tester) async {
@@ -588,7 +658,7 @@ void main() {
           },
         ),
       );
-      expect(find.textContaining('노을님의 위치가 없어'), findsOneWidget);
+      expect(find.textContaining('노을님이 위치를 등록하지 않아'), findsOneWidget);
       expect(sent.where((r) => r.url.path == '/api/date-spots'), isEmpty);
     });
   });

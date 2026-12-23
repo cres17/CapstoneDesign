@@ -67,13 +67,13 @@ class _SharePlaceFormState extends State<SharePlaceForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '채팅에 공유하기',
+          '${widget.partnerNickname}님에게 공유하기',
           textAlign: TextAlign.center,
           style: text.titleLarge?.copyWith(fontSize: 22),
         ),
         const SizedBox(height: 4),
         Text(
-          '${widget.partnerNickname}님과의 채팅방으로 보내요',
+          '둘만의 채팅방으로 보내요',
           textAlign: TextAlign.center,
           style: text.bodySmall,
         ),

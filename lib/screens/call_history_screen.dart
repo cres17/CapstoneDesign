@@ -37,8 +37,8 @@ class CallHistoryScreen extends StatefulWidget {
   /// 데이트에 서로 동의한 상대와의 채팅방을 연다.
   final ChatOpener openChat;
 
-  /// 데이트 장소 탭으로 간다.
-  final VoidCallback? onOpenPlaces;
+  /// 데이트 장소 탭으로 간다. 방금 데이트에 동의한 상대의 번호를 넘긴다.
+  final ValueChanged<int>? onOpenPlaces;
 
   @override
   State<CallHistoryScreen> createState() => _CallHistoryScreenState();
@@ -85,8 +85,8 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
           _showPhoto(partner);
         case (final partner, MilestoneChoice.chat):
           unawaited(_openChat(partner));
-        case (_, MilestoneChoice.places):
-          widget.onOpenPlaces?.call();
+        case (final partner, MilestoneChoice.places):
+          widget.onOpenPlaces?.call(partner.partnerId);
         case _:
       }
       return last != null;

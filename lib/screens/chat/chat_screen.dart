@@ -337,6 +337,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
               body: DateRecommendationScreen(
                 api: _api,
                 partnerId: widget.partnerId,
+                fixedPartner: true,
                 openChat:
                     (
                       _, {

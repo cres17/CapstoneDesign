@@ -101,6 +101,12 @@ DaonApi fakeApi({
             'latitude': 37.6,
             'longitude': 127.1,
           },
+          {
+            'partner_id': 5,
+            'nickname': '바다결',
+            'latitude': 37.4,
+            'longitude': 126.9,
+          },
         ],
       });
     }

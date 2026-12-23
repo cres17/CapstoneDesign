@@ -166,7 +166,7 @@ void main() {
       });
       await tester.pump();
       if (name == '09-date-places') {
-        await tester.tap(find.text('데이트장소 추천'));
+        await tester.tap(find.text('노을님과 만날 곳 찾기'));
         await tester.pump();
       }
       await tester.pump(const Duration(milliseconds: 100));

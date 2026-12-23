@@ -7,6 +7,7 @@ import '../../constants/app_colors.dart';
 import '../../constants/app_theme.dart';
 import '../../models/date_spot.dart';
 import '../../services/daon_api.dart';
+import '../../widgets/partner_picker.dart';
 import '../../widgets/photo_pager.dart';
 import '../../widgets/place/place_cards.dart';
 import '../../widgets/place/place_image.dart';
@@ -221,7 +222,15 @@ class _PlaceDetailScreenState extends State<PlaceDetailScreen> {
                             ),
                             const SizedBox(height: 10),
                             PlaceTags(spot: widget.spot),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 14),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: PartnerChip(
+                                id: widget.partnerId,
+                                nickname: widget.partnerNickname,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
                             _buildDetail(),
                           ],
                         ),
@@ -254,7 +263,10 @@ class _PlaceDetailScreenState extends State<PlaceDetailScreen> {
                           child: FilledButton(
                             // 번호가 없는 장소는 서버가 확인할 수 없어 공유하지 못한다
                             onPressed: widget.spot.id == null ? null : _share,
-                            child: const Text('채팅에 공유하기'),
+                            child: Text(
+                              '${widget.partnerNickname}님에게 공유하기',
+                              textAlign: TextAlign.center,
+                            ),
                           ),
                         ),
                       ),
