@@ -9,6 +9,12 @@ import 'soft/soft_shapes.dart';
 String profilePhotoUrl(int userId) =>
     '${AppConfig.serverUrl}/user-profile/$userId';
 
+/// [userId]의 사진 한 장. 사진마다 번호가 달라 바뀐 사진이 예전 사진으로 보이지 않는다.
+ImageProvider photoImage(int userId, int photoId) => NetworkImage(
+  '${AppConfig.serverUrl}/users/$userId/photos/$photoId',
+  headers: ApiAuth.imageHeaders(),
+);
+
 /// 이 기기에 있는 사진을 먼저 쓰고, 없으면 서버에서 받는다. 둘 다 없으면 null이다.
 ImageProvider? profileImage({int? userId, File? file}) {
   if (file != null) return FileImage(file);
@@ -167,23 +173,4 @@ class ProfileAvatar extends StatelessWidget {
       ),
     );
   }
-}
-
-/// 크게 보는 프로필 사진.
-class ProfilePhoto extends StatelessWidget {
-  const ProfilePhoto({super.key, required this.userId});
-
-  final int userId;
-
-  @override
-  Widget build(BuildContext context) => Image(
-    image: profileImage(userId: userId)!,
-    fit: BoxFit.cover,
-    semanticLabel: '상대방 프로필 사진',
-    errorBuilder:
-        (_, _, _) => const Padding(
-          padding: EdgeInsets.all(48),
-          child: Text('사진을 불러오지 못했어요.'),
-        ),
-  );
 }

@@ -4,6 +4,9 @@ import 'package:capstone_porj/config/app_config.dart';
 import 'package:capstone_porj/services/api_auth.dart';
 import 'package:http/http.dart' as http;
 
+typedef NicknameLoader =
+    Future<Map<String, String>> Function(Iterable<String> userIds);
+
 /// 사용자 id를 닉네임으로 바꾼다. 한 번 읽은 닉네임은 앱이 켜져 있는 동안 다시 요청하지 않는다.
 class NicknameService {
   const NicknameService._();

@@ -3,38 +3,64 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../constants/app_colors.dart';
 import '../../constants/app_theme.dart';
 import '../../services/auth_service.dart';
+import '../../services/daon_api.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/partner_avatar.dart';
+import '../../widgets/soft/soft_motion.dart';
 import '../../widgets/soft_card.dart';
+import '../../widgets/soft_sheet.dart';
 import '../splash/splash_screen.dart';
+import 'account_forms.dart';
+
+/// 고른 사진 파일. 고르지 않으면 null이다.
+typedef PhotoPicker = Future<File?> Function();
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.api, this.pickPhoto = pickFromGallery});
+
+  final DaonApi? api;
+  final PhotoPicker pickPhoto;
+
+  /// 서버가 한 사람에게 받는 사진 수 (server/photos.js)
+  static const maxPhotos = 6;
+
+  static Future<File?> pickFromGallery() async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1440,
+      maxHeight: 1440,
+    );
+    return picked == null ? null : File(picked.path);
+  }
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  late final DaonApi _api = widget.api ?? DaonApi();
   // 로그인 때 기기에 저장한 내 정보
   int? _userId;
   String _nickname = '';
   String _username = '';
-  bool _updatingLocation = false;
-  bool _updatingPhoto = false;
+  File? _localPhoto;
 
-  File? _profileImageFile;
+  /// 내가 올린 사진 번호. 아직 불러오지 못했으면 null
+  List<int>? _photos;
+  String? _photosError;
+  bool _updatingLocation = false;
+  bool _updatingPhotos = false;
 
   @override
   void initState() {
     super.initState();
     _loadUserInfo();
+    _loadPhotos();
   }
 
   Future<void> _loadUserInfo() async {
@@ -45,8 +71,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _userId = photo.userId;
       _nickname = prefs.getString('nickname') ?? '';
       _username = prefs.getString('username') ?? '';
-      _profileImageFile = photo.file;
+      _localPhoto = photo.file;
     });
+  }
+
+  Future<void> _loadPhotos() async {
+    try {
+      final photos = await _api.myPhotos();
+      if (!mounted) return;
+      setState(() {
+        _photos = photos;
+        _photosError = null;
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _photosError = error.message);
+    }
   }
 
   void _showMessage(String message) {
@@ -56,129 +95,144 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _showNotReady(String feature) => _showMessage('$feature은 아직 준비 중이에요.');
-
-  /// 프로필 사진을 골라 서버에 올린다.
-  Future<void> _changePhoto() async {
-    if (_updatingPhoto) return;
+  /// 사진을 바꾸고 목록을 다시 읽는다. 실패하면 이유를 알린다.
+  Future<void> _changePhotos(
+    Future<void> Function() change,
+    String done,
+  ) async {
+    if (_updatingPhotos) return;
+    setState(() => _updatingPhotos = true);
     try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1080,
-        maxHeight: 1080,
-      );
-      if (picked == null || !mounted) return;
-      setState(() => _updatingPhoto = true);
-      final directory = await getApplicationDocumentsDirectory();
-      final file = await File(picked.path).copy(
-        '${directory.path}/profile_${DateTime.now().millisecondsSinceEpoch}.png',
-      );
-      final error = await AuthService.uploadProfileImage(file);
-      if (error != null) {
-        _showMessage(error);
-        return;
-      }
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(AuthService.profileImagePathKey, file.path);
-      if (mounted) setState(() => _profileImageFile = file);
-      _showMessage('프로필 사진을 바꿨어요.');
-    } catch (_) {
-      _showMessage('사진을 바꾸지 못했어요. 잠시 후 다시 시도해주세요.');
+      await change();
+      // 대표 사진이 바뀌었을 수 있으니 예전 사진을 버린다
+      await AuthService.forgetLocalPhoto();
+      await profileImage(userId: _userId)?.evict();
+      _localPhoto = null;
+      await _loadPhotos();
+      _showMessage(done);
+    } on ApiException catch (error) {
+      _showMessage(error.message);
     } finally {
-      if (mounted) setState(() => _updatingPhoto = false);
+      if (mounted) setState(() => _updatingPhotos = false);
     }
+  }
+
+  Future<void> _addPhoto() async {
+    File? picked;
+    try {
+      picked = await widget.pickPhoto();
+    } catch (_) {
+      _showMessage('사진을 가져오지 못했어요. 사진 접근 권한을 확인해주세요.');
+      return;
+    }
+    final photo = picked;
+    if (photo == null || !mounted) return;
+    await _changePhotos(() => _api.addPhoto(photo), '사진을 추가했어요.');
+  }
+
+  Future<void> _openPhoto(int userId, int photoId) async {
+    final photos = _photos!;
+    final action = await showSoftSheet<_PhotoAction>(
+      context,
+      builder:
+          (_) => _PhotoSheet(
+            image: photoImage(userId, photoId),
+            isMain: photos.first == photoId,
+            canDelete: photos.length > 1,
+          ),
+    );
+    switch (action) {
+      case _PhotoAction.main:
+        await _changePhotos(
+          () => _api.setMainPhoto(photoId),
+          '대표 사진을 바꿨어요.',
+        );
+      case _PhotoAction.delete:
+        await _changePhotos(() => _api.deletePhoto(photoId), '사진을 지웠어요.');
+      case null:
+    }
+  }
+
+  Future<void> _editProfile() async {
+    final nickname = await showSoftSheet<String>(
+      context,
+      builder: (_) => ProfileForm(api: _api),
+    );
+    if (nickname == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('nickname', nickname);
+    if (mounted) setState(() => _nickname = nickname);
+    _showMessage('저장했어요.');
+  }
+
+  Future<void> _changePassword() async {
+    final changed = await showSoftSheet<bool>(
+      context,
+      builder: (_) => PasswordForm(api: _api),
+    );
+    if (changed ?? false) _showMessage('비밀번호를 바꿨어요.');
   }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final photos = _photos;
     return TabPage(
       title: '설정',
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
         children: [
           SoftCard(
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 14,
+            child: Row(
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ProfileAvatar(
-                      userId: _userId,
-                      file: _profileImageFile,
-                      size: 76,
-                      isMe: true,
-                    ),
-                    const SizedBox(width: 16),
-                    Flexible(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _nickname.isEmpty ? '닉네임 없음' : _nickname,
-                            style: text.titleLarge?.copyWith(fontSize: 21),
-                          ),
-                          Text(_username, style: text.bodySmall),
-                        ],
-                      ),
-                    ),
-                  ],
+                ProfileAvatar(
+                  userId: photos != null && photos.isEmpty ? null : _userId,
+                  file: _localPhoto,
+                  size: 76,
+                  isMe: true,
                 ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(64, 46),
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    textStyle: text.labelLarge?.copyWith(fontSize: 15),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _nickname.isEmpty ? '닉네임 없음' : _nickname,
+                        style: text.titleLarge?.copyWith(fontSize: 21),
+                      ),
+                      Text(_username, style: text.bodySmall),
+                    ],
                   ),
-                  onPressed: _updatingPhoto ? null : _changePhoto,
-                  child: Text(_updatingPhoto ? '올리는 중' : '사진 바꾸기'),
                 ),
               ],
             ),
           ),
-          _SettingsSection(
-            title: '계정 설정',
-            items: [
-              SettingsListItem(
-                icon: Icons.person_outline_rounded,
-                title: '개인 정보',
-                onTap: () => _showNotReady('개인 정보 수정'),
-              ),
-              SettingsListItem(
-                icon: Icons.location_on_outlined,
-                title: _updatingLocation ? '주소(위치) 갱신 중' : '주소 수정',
-                onTap: () => _showAddressEditDialog(context),
-              ),
-              SettingsListItem(
-                icon: Icons.notifications_none_rounded,
-                title: '알림 설정',
-                onTap: () => _showNotReady('알림 설정'),
-              ),
-            ],
-          ),
-          _SettingsSection(
-            title: '앱 설정',
-            items: [
-              SettingsListItem(
-                icon: Icons.language_rounded,
-                title: '언어 설정',
-                onTap: () => _showNotReady('언어 설정'),
-              ),
-              SettingsListItem(
-                icon: Icons.palette_outlined,
-                title: '테마 설정',
-                onTap: () => _showNotReady('테마 설정'),
-              ),
-              SettingsListItem(
-                icon: Icons.shield_outlined,
-                title: '보안 및 개인정보',
-                onTap: () => _showNotReady('보안 및 개인정보 설정'),
-              ),
-            ],
+          const SizedBox(height: 14),
+          SoftCard(child: _buildPhotos()),
+          const SizedBox(height: 14),
+          SoftCard(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              children: [
+                SettingsListItem(
+                  icon: Icons.person_outline_rounded,
+                  title: '개인 정보',
+                  onTap: _editProfile,
+                ),
+                const Divider(indent: 18, endIndent: 18),
+                SettingsListItem(
+                  icon: Icons.location_on_outlined,
+                  title: _updatingLocation ? '내 위치를 바꾸는 중' : '내 위치',
+                  onTap: _askLocation,
+                ),
+                const Divider(indent: 18, endIndent: 18),
+                SettingsListItem(
+                  icon: Icons.lock_outline_rounded,
+                  title: '비밀번호 바꾸기',
+                  onTap: _changePassword,
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 24),
           FilledButton(
@@ -199,16 +253,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // 주소 수정: 장소 추천에 쓰는 내 위치를 현재 위치로 갱신한다
-  void _showAddressEditDialog(BuildContext context) {
-    showDialog(
+  Widget _buildPhotos() {
+    final text = Theme.of(context).textTheme;
+    final photos = _photos;
+    final userId = _userId;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('내 사진', style: text.titleMedium),
+        const SizedBox(height: 2),
+        Text('사진 공개에 서로 동의한 상대에게만 보여요', style: text.bodySmall),
+        const SizedBox(height: 14),
+        if (photos == null || userId == null)
+          _photosError == null
+              ? const SizedBox(
+                height: 96,
+                child: Center(child: CircularProgressIndicator()),
+              )
+              : Column(
+                children: [
+                  Text(_photosError!, textAlign: TextAlign.center),
+                  TextButton(
+                    onPressed: _loadPhotos,
+                    child: const Text('다시 시도'),
+                  ),
+                ],
+              )
+        else
+          GridView.count(
+            crossAxisCount: 3,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              for (final (index, photo) in photos.indexed)
+                _PhotoTile(
+                  key: ValueKey(photo),
+                  image: photoImage(userId, photo),
+                  label: '내 사진 ${index + 1}',
+                  isMain: index == 0,
+                  onTap: () => _openPhoto(userId, photo),
+                ),
+              if (photos.length < SettingsScreen.maxPhotos)
+                _AddPhotoTile(busy: _updatingPhotos, onTap: _addPhoto),
+            ],
+          ),
+      ],
+    );
+  }
+
+  /// 장소 추천에 쓰는 내 위치를 현재 위치로 바꾼다
+  void _askLocation() {
+    showDialog<void>(
       context: context,
       builder:
           (dialogContext) => AlertDialog(
-            title: const Text('주소 수정'),
-            content: const Text(
-              '현재 위치로 내 주소를 갱신해요. 상대방이 데이트 장소를 추천받을 때 두 사람의 중간 지점을 찾는 데 쓰여요.',
-            ),
+            title: const Text('지금 있는 곳으로 바꿀까요?'),
+            content: const Text('데이트 장소를 찾을 때 두 사람의 가운데를 정하는 데 쓰여요.'),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
@@ -219,7 +321,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Navigator.pop(dialogContext);
                   _updateLocation();
                 },
-                child: const Text('현재 위치로 갱신'),
+                child: const Text('바꾸기'),
               ),
             ],
           ),
@@ -252,7 +354,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         position.latitude,
         position.longitude,
       );
-      _showMessage(error ?? '주소(위치)를 갱신했습니다.');
+      _showMessage(error ?? '내 위치를 바꿨어요.');
     } catch (_) {
       _showMessage('현재 위치를 가져오지 못했습니다.');
     } finally {
@@ -311,35 +413,178 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-class _SettingsSection extends StatelessWidget {
-  const _SettingsSection({required this.title, required this.items});
+enum _PhotoAction { main, delete }
 
-  final String title;
-  final List<Widget> items;
+class _PhotoSheet extends StatelessWidget {
+  const _PhotoSheet({
+    required this.image,
+    required this.isMain,
+    required this.canDelete,
+  });
+
+  final ImageProvider image;
+  final bool isMain;
+  final bool canDelete;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 24, 4, 10),
-          child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 260),
+          child: AspectRatio(
+            aspectRatio: 1,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: ColoredBox(
+                color: AppColors.lavender,
+                child: Image(
+                  image: image,
+                  fit: BoxFit.cover,
+                  semanticLabel: isMain ? '내 대표 사진' : '내 사진',
+                  errorBuilder: _photoError,
+                ),
+              ),
+            ),
+          ),
         ),
-        SoftCard(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Column(
+      ),
+      const SizedBox(height: 18),
+      if (isMain)
+        Text(
+          '처음 공개될 때 보이는 대표 사진이에요',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        )
+      else
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _PhotoAction.main),
+          child: const Text('대표 사진으로 하기'),
+        ),
+      const SizedBox(height: 10),
+      if (canDelete)
+        FilledButton(
+          style: AppTheme.quietButton(
+            AppColors.lavender,
+            foreground: AppColors.error,
+          ),
+          onPressed: () => Navigator.pop(context, _PhotoAction.delete),
+          child: const Text('사진 지우기'),
+        )
+      else
+        Text(
+          '사진은 한 장 이상 있어야 해서 지울 수 없어요',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+    ],
+  );
+}
+
+Widget _photoError(BuildContext _, Object _, StackTrace? _) => const Center(
+  child: Icon(Icons.broken_image_outlined, color: AppColors.sub),
+);
+
+class _PhotoTile extends StatelessWidget {
+  const _PhotoTile({
+    super.key,
+    required this.image,
+    required this.label,
+    required this.isMain,
+    required this.onTap,
+  });
+
+  final ImageProvider image;
+  final String label;
+  final bool isMain;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: isMain ? '$label, 대표 사진' : label,
+    excludeSemantics: true,
+    child: Squish(
+      child: GestureDetector(
+        onTap: onTap,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(22),
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              for (var i = 0; i < items.length; i++) ...[
-                if (i > 0) const Divider(indent: 18, endIndent: 18),
-                items[i],
-              ],
+              const ColoredBox(color: AppColors.lavender),
+              Image(
+                image: image,
+                fit: BoxFit.cover,
+                errorBuilder: _photoError,
+              ),
+              if (isMain)
+                Align(
+                  alignment: Alignment.bottomLeft,
+                  child: Container(
+                    margin: const EdgeInsets.all(8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      '대표',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
-      ],
-    );
-  }
+      ),
+    ),
+  );
+}
+
+class _AddPhotoTile extends StatelessWidget {
+  const _AddPhotoTile({required this.busy, required this.onTap});
+
+  final bool busy;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Squish(
+    child: Material(
+      color: AppColors.lavender,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: busy ? null : onTap,
+        child: Center(
+          child:
+              busy
+                  ? const SizedBox.square(
+                    dimension: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      semanticsLabel: '사진 처리 중',
+                    ),
+                  )
+                  : const Icon(
+                    Icons.add_rounded,
+                    size: 32,
+                    color: AppColors.primary,
+                    semanticLabel: '사진 추가',
+                  ),
+        ),
+      ),
+    ),
+  );
 }
 
 class SettingsListItem extends StatelessWidget {

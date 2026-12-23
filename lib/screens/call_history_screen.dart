@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,30 +12,32 @@ import '../services/nickname_service.dart';
 import '../services/seen_steps.dart';
 import '../widgets/busy_button.dart';
 import '../widgets/partner_avatar.dart';
+import '../widgets/photo_pager.dart';
 import '../widgets/portrait_pair.dart';
 import '../widgets/relationship_steps.dart';
 import '../widgets/soft/soft_motion.dart';
 import '../widgets/soft_card.dart';
+import '../widgets/soft_sheet.dart';
 import '../widgets/state_message.dart';
+import 'chat/chat_screen.dart';
 import 'milestone_screen.dart';
-
-typedef NicknameLoader =
-    Future<Map<String, String>> Function(Iterable<String> userIds);
 
 class CallHistoryScreen extends StatefulWidget {
   const CallHistoryScreen({
     super.key,
     this.api,
     this.loadNicknames = NicknameService.load,
-    this.onOpenChat,
+    this.openChat = openChatRoom,
     this.onOpenPlaces,
   });
 
   final DaonApi? api;
   final NicknameLoader loadNicknames;
 
-  /// 서로 데이트에 동의한 뒤 이어서 갈 탭
-  final VoidCallback? onOpenChat;
+  /// 데이트에 서로 동의한 상대와의 채팅방을 연다.
+  final ChatOpener openChat;
+
+  /// 데이트 장소 탭으로 간다.
   final VoidCallback? onOpenPlaces;
 
   @override
@@ -46,7 +50,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
   Map<String, String> _nicknames = {};
   MyPhoto _me = (userId: null, file: null);
   String? _error;
-  int? _answering;
+  int? _busy;
 
   @override
   void initState() {
@@ -79,8 +83,8 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
       switch (last) {
         case (final partner, MilestoneChoice.photo):
           _showPhoto(partner);
-        case (_, MilestoneChoice.chat):
-          widget.onOpenChat?.call();
+        case (final partner, MilestoneChoice.chat):
+          unawaited(_openChat(partner));
         case (_, MilestoneChoice.places):
           widget.onOpenPlaces?.call();
         case _:
@@ -126,13 +130,8 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
   }
 
   Future<void> _ask(Relationship partner) async {
-    final agree = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(34)),
-      ),
+    final agree = await showSoftSheet<bool>(
+      context,
       builder:
           (_) => _AnswerSheet(
             me: _me,
@@ -141,7 +140,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
           ),
     );
     if (agree == null || !mounted) return;
-    setState(() => _answering = partner.partnerId);
+    setState(() => _busy = partner.partnerId);
     try {
       await _api.answer(partner, agree: agree);
       if (!mounted) return;
@@ -151,48 +150,31 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
     } on ApiException catch (error) {
       if (mounted) _showMessage(error.message);
     } finally {
-      if (mounted) setState(() => _answering = null);
+      if (mounted) setState(() => _busy = null);
     }
   }
 
-  void _showPhoto(Relationship partner) {
-    showDialog<void>(
-      context: context,
-      builder:
-          (context) => Dialog(
-            backgroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(34),
-            ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: MediaQuery.sizeOf(context).height * 0.6,
-                      ),
-                      child: ProfilePhoto(userId: partner.partnerId),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    _nameOf(partner),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('닫기'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-    );
+  void _showPhoto(Relationship partner) => showPhotos(
+    context,
+    api: _api,
+    userId: partner.partnerId,
+    name: _nameOf(partner),
+  );
+
+  Future<void> _openChat(Relationship partner) async {
+    setState(() => _busy = partner.partnerId);
+    try {
+      await widget.openChat(
+        context,
+        api: _api,
+        partnerId: partner.partnerId,
+        nickname: _nameOf(partner),
+      );
+    } on ApiException catch (error) {
+      if (mounted) _showMessage(error.message);
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
   }
 
   @override
@@ -241,6 +223,8 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
           Row(
             children: [
               Semantics(
+                // 카드의 다른 글과 합쳐지지 않게 따로 읽는다
+                container: true,
                 button: photo,
                 label: photo ? '$name 사진 크게 보기' : null,
                 child: GestureDetector(
@@ -267,12 +251,16 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
           RelationshipSteps(step: partner.step),
           const SizedBox(height: 14),
           Text(partner.guide, style: text.bodyMedium),
-          if (answer != null) ...[
+          if (answer != null || partner.canChat) ...[
             const SizedBox(height: 14),
             BusyButton(
-              label: answer,
-              busy: _answering == partner.partnerId,
-              onPressed: _answering == null ? () => _ask(partner) : null,
+              label: answer ?? '채팅하기',
+              busy: _busy == partner.partnerId,
+              onPressed:
+                  _busy != null
+                      ? null
+                      : () =>
+                          partner.canChat ? _openChat(partner) : _ask(partner),
             ),
           ],
         ],
@@ -298,68 +286,63 @@ class _AnswerSheet extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final portrait =
         relationship.photosVisible ? Portrait.open : Portrait.hidden;
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 190,
+          child: PortraitPair(
+            me: me,
+            partnerId: relationship.partnerId,
+            partnerName: name,
+            mine: portrait,
+            theirs: portrait,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          relationship.question,
+          textAlign: TextAlign.center,
+          style: text.headlineSmall?.copyWith(fontSize: 21),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${relationship.partnerAgreed ? '$name님은 이미 동의했어요.\n' : ''}'
+          '거절하면 두 사람의 통화내역이 지워지고 되돌릴 수 없어요.',
+          textAlign: TextAlign.center,
+          style: text.bodySmall,
+        ),
+        const SizedBox(height: 20),
+        Row(
           children: [
-            SizedBox(
-              height: 190,
-              child: PortraitPair(
-                me: me,
-                partnerId: relationship.partnerId,
-                partnerName: name,
-                mine: portrait,
-                theirs: portrait,
+            Expanded(
+              child: Squish(
+                child: FilledButton(
+                  style: AppTheme.quietButton(
+                    AppColors.lavender,
+                    foreground: AppColors.error,
+                  ),
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('거절'),
+                ),
               ),
             ),
-            const SizedBox(height: 14),
-            Text(
-              relationship.question,
-              textAlign: TextAlign.center,
-              style: text.headlineSmall?.copyWith(fontSize: 21),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${relationship.partnerAgreed ? '$name님은 이미 동의했어요.\n' : ''}'
-              '거절하면 두 사람의 통화내역이 지워지고 되돌릴 수 없어요.',
-              textAlign: TextAlign.center,
-              style: text.bodySmall,
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: Squish(
-                    child: FilledButton(
-                      style: AppTheme.quietButton(
-                        AppColors.lavender,
-                        foreground: AppColors.error,
-                      ),
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('거절'),
-                    ),
-                  ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Squish(
+                child: FilledButton(
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.pop(context, true);
+                  },
+                  child: const Text('동의'),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Squish(
-                    child: FilledButton(
-                      onPressed: () {
-                        HapticFeedback.lightImpact();
-                        Navigator.pop(context, true);
-                      },
-                      child: const Text('동의'),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }

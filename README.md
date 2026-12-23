@@ -52,7 +52,7 @@
 | `lib/screens/` | 통화, 분석 결과, 채팅, 데이트 장소, 설정 화면 |
 | `lib/services/` | 인증, 시그널링, 얼굴 감지, 분석 결과 저장 |
 | `server/server.js` | REST API, Socket.IO, 외부 API 중계 |
-| `server/schema.sql` | 회원, 관계 단계, 채팅방과 메시지 테이블 |
+| `server/schema.sql` | 회원, 프로필 사진, 관계 단계, 채팅방과 메시지 테이블 |
 | `server/model_server.py` | 호감도 모델 로드와 추론 |
 
 </div>
@@ -201,7 +201,7 @@ cp .env.example .env
 npm ci
 ```
 
-`.env`에 MySQL 접속 정보와 `JWT_SECRET`, `OPENAI_API_KEY`, `CLOVA_SPEECH_SECRET`, `CLOVA_SPEECH_URL`, `TOUR_API_KEY`를 입력합니다. `server/schema.sql`로 테이블을 준비한 뒤 실행합니다.
+`.env`에 MySQL 접속 정보와 `JWT_SECRET`, `OPENAI_API_KEY`, `CLOVA_SPEECH_SECRET`, `CLOVA_SPEECH_URL`, `TOUR_API_KEY`를 입력합니다. `server/schema.sql`로 테이블을 준비한 뒤 실행합니다. 이미 쓰고 있는 DB에는 `server/migrations`의 파일을 번호 순서로 적용합니다. 적용하지 않으면 서버가 필요한 파일을 알려 주고 시작하지 않습니다.
 
 ```bash
 node server.js

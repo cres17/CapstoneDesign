@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:capstone_porj/config/app_config.dart';
 import 'package:capstone_porj/models/chat.dart';
@@ -6,6 +7,7 @@ import 'package:capstone_porj/models/date_spot.dart';
 import 'package:capstone_porj/models/relationship.dart';
 import 'package:capstone_porj/services/api_auth.dart';
 import 'package:capstone_porj/services/auth_service.dart';
+import 'package:capstone_porj/models/my_profile.dart';
 import 'package:http/http.dart' as http;
 
 /// 화면에 그대로 보여 줄 수 있는 실패 이유.
@@ -46,6 +48,65 @@ class DaonApi {
           }),
         ),
       );
+
+  /// [userId]가 올린 사진의 번호. 첫 번호가 대표 사진이다.
+  Future<List<int>> photos(int userId) async {
+    final data = await _get('/users/$userId/photos');
+    return data is Map && data['photos'] is List
+        ? (data['photos'] as List).whereType<int>().toList()
+        : throw ApiException.failed;
+  }
+
+  Future<List<int>> myPhotos() async => photos(await _userId());
+
+  Future<void> addPhoto(File photo) async {
+    final request = http.MultipartRequest(
+      'POST',
+      _uri('/users/${await _userId()}/photos'),
+    );
+    request.headers.addAll(await ApiAuth.headers(json: false));
+    request.files.add(await AuthService.imagePart('photo', photo));
+    await _send(
+      () async => http.Response.fromStream(await _client.send(request)),
+      // 사진은 일반 요청보다 오래 걸린다
+      timeout: const Duration(seconds: 60),
+    );
+  }
+
+  Future<void> deletePhoto(int photoId) async {
+    final uri = _uri('/users/${await _userId()}/photos/$photoId');
+    await _send(
+      () async =>
+          _client.delete(uri, headers: await ApiAuth.headers(json: false)),
+    );
+  }
+
+  Future<void> setMainPhoto(int photoId) =>
+      _putMine('photos/main', {'photoId': photoId});
+
+  Future<MyProfile> myProfile() async =>
+      MyProfile.fromJson(await _get('/users/${await _userId()}/profile'));
+
+  Future<void> updateProfile({
+    required String nickname,
+    required String interests,
+  }) => _putMine('profile', {'nickname': nickname, 'interests': interests});
+
+  Future<void> changePassword({
+    required String current,
+    required String next,
+  }) => _putMine('password', {'current': current, 'next': next});
+
+  Future<void> _putMine(String path, Map<String, Object?> body) async {
+    final uri = _uri('/users/${await _userId()}/$path');
+    await _send(
+      () async => _client.put(
+        uri,
+        headers: await ApiAuth.headers(),
+        body: jsonEncode(body),
+      ),
+    );
+  }
 
   Future<List<DatePartner>> datePartners() async {
     final data = await _get('/date-partners/${await _userId()}');
@@ -107,14 +168,19 @@ class DaonApi {
     }
   }
 
-  Future<http.Response> _send(Future<http.Response> Function() request) async {
+  Future<http.Response> _send(
+    Future<http.Response> Function() request, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
     final http.Response response;
     try {
-      response = await request().timeout(const Duration(seconds: 15));
+      response = await request().timeout(timeout);
     } catch (_) {
       throw ApiException.offline;
     }
-    if (response.statusCode == 200) return response;
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return response;
+    }
     if (response.statusCode == 401) throw ApiException.expired;
     throw _serverMessage(response);
   }

@@ -6,6 +6,7 @@ import '../../config/app_config.dart';
 import '../../constants/app_colors.dart';
 import '../../models/chat.dart';
 import '../../services/api_auth.dart';
+import '../../services/auth_service.dart';
 import '../../services/daon_api.dart';
 import '../../services/nickname_service.dart';
 import '../../utils/date_label.dart';
@@ -15,7 +16,44 @@ import '../../widgets/soft_card.dart';
 import '../../widgets/speech_bubble.dart';
 import '../../widgets/state_message.dart';
 import '../../widgets/tag.dart';
-import '../call_history_screen.dart' show NicknameLoader;
+
+typedef ChatOpener =
+    Future<void> Function(
+      BuildContext context, {
+      required DaonApi api,
+      required int partnerId,
+      required String nickname,
+    });
+
+/// [partnerId]와의 채팅방을 찾아 연다. 돌아오면 끝난다.
+Future<void> openChatRoom(
+  BuildContext context, {
+  required DaonApi api,
+  required int partnerId,
+  required String nickname,
+}) async {
+  final myUserId = int.tryParse(await AuthService.getUserId() ?? '');
+  if (myUserId == null) throw ApiException.expired;
+  final rooms = await api.chatRooms();
+  final room = rooms.where((room) => room.partnerId == partnerId).firstOrNull;
+  if (room == null) {
+    throw const ApiException('채팅방을 찾지 못했어요. 잠시 후 다시 시도해주세요.');
+  }
+  if (!context.mounted) return;
+  await Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder:
+          (_) => ChatRoomPage(
+            roomId: room.id,
+            myUserId: myUserId,
+            partnerId: partnerId,
+            partnerNickname: nickname,
+            api: api,
+          ),
+    ),
+  );
+}
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({

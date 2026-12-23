@@ -31,6 +31,7 @@ class Relationship {
 
   int? get nextStep => step < 3 ? step + 1 : null;
   bool get photosVisible => step >= 2;
+  bool get canChat => step >= 3;
   bool get iAgreed => nextStep != null && myAgree >= step;
   bool get partnerAgreed => nextStep != null && partnerAgree >= step;
 
@@ -39,7 +40,7 @@ class Relationship {
 
   /// 카드에 보여 줄 지금 상태
   String get guide {
-    if (step == 3) return '서로 데이트에 동의했어요. 채팅과 데이트 장소를 이용해보세요.';
+    if (step == 3) return '서로 데이트에 동의했어요. 이제 채팅으로 약속을 잡아보세요.';
     if (iAgreed) return '$_goal에 동의했어요. 상대방의 답을 기다리고 있어요.';
     if (partnerAgreed) return '상대방이 먼저 $_goal에 동의했어요.';
     return step == 1

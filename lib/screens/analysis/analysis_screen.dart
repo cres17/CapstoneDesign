@@ -13,7 +13,6 @@ import '../../widgets/soft/soft_motion.dart';
 import '../../widgets/soft_card.dart';
 import '../../widgets/speech_bubble.dart';
 import '../../widgets/state_message.dart';
-import '../call_history_screen.dart' show NicknameLoader;
 import 'analysis_detail_screen.dart';
 
 class AnalysisScreen extends StatefulWidget {

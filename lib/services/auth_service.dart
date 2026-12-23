@@ -53,14 +53,7 @@ class AuthService {
     var request = http.MultipartRequest('POST', url);
     // 서버는 토큰의 사용자 계정에만 사진을 저장한다
     request.headers.addAll(await ApiAuth.headers(json: false));
-    request.files.add(
-      await http.MultipartFile.fromPath(
-        'profile_image',
-        profileImage.path,
-        filename: 'profile.png',
-        contentType: _imageContentType(profileImage.path),
-      ),
-    );
+    request.files.add(await imagePart('profile_image', profileImage));
     final streamedResponse = await request.send();
     final response = await http.Response.fromStream(streamedResponse);
 
@@ -71,6 +64,14 @@ class AuthService {
       return data['error'] ?? '프로필 이미지 업로드 실패';
     }
   }
+
+  static Future<http.MultipartFile> imagePart(String field, File image) =>
+      http.MultipartFile.fromPath(
+        field,
+        image.path,
+        filename: 'photo',
+        contentType: _imageContentType(image.path),
+      );
 
   static MediaType _imageContentType(String path) {
     final lower = path.toLowerCase();
@@ -211,6 +212,12 @@ class AuthService {
       userId: prefs.getInt('user_id'),
       file: file != null && await file.exists() ? file : null,
     );
+  }
+
+  /// 대표 사진이 바뀌면 기기에 둔 예전 사진 대신 서버의 사진을 쓴다.
+  static Future<void> forgetLocalPhoto() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(profileImagePathKey);
   }
 
   // SharedPreferences에서 user_id를 가져오는 함수
