@@ -20,6 +20,8 @@ npm test
 | `test/http-auth.test.js` | 토큰 없음·위조·만료·`alg: none` 토큰 거부, 경로 id와 토큰 불일치 시 403, 미참여 채팅방 조회 거부, 사진 공개 전 프로필 거부, 본문 `user_id` 위조 무시, 수락 통화 없는 통화내역 저장 거부 |
 | `test/socket-auth.test.js` | 소켓 인증, 미참여 채팅방 입장·전송 거부, `senderId`·`register` id·`caller` 위조 무시, 중복 통화 종료 1회 기록, 미수락 통화 종료 미기록 |
 | `test/call-lifecycle.test.js` | 한 통화 1회 기록(양쪽 동시 저장 요청 포함), 재통화 시 수락 전달·횟수 증가·관계 단계 유지, 두 사람에게 서로를 돌려주는 매칭과 대기 취소·연결 끊김 |
+| `test/profile.test.js` | 사진 여러 장의 순서·대표 사진·삭제와 6장 제한, 동의하기 전 사진 비공개, 이미지가 아닌 파일 거부, 탈퇴 시 파일 삭제, 닉네임·관심사·비밀번호 변경, 쓰고 있던 DB에 마이그레이션 적용 |
+| `test/places.test.js` | 장소 종류와 가까운 순서 요청, 상세 정보 정리와 재시도, 채팅 공유와 미참여 방 거부(TourAPI는 가짜 서버로 대신함) |
 | `test/socket-robustness.test.js` | payload 없는 소켓 이벤트와 DB 쿼리 실패 후에도 서버 프로세스 생존 |
 
 ## 범위 밖
