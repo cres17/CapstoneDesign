@@ -7,7 +7,6 @@ const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 
@@ -23,10 +22,10 @@ if (process.env.TRUST_PROXY_HOPS) app.set('trust proxy', Number(process.env.TRUS
 // ★★★ 반드시 라우터 등록 전에 위치해야 함!
 app.use(express.json({ limit: '1mb' }));
 
-// 프로필 이미지 폴더: 저장소 루트의 assets/profile (DB에는 'assets/profile/<id>.png'로 저장)
+// 프로필 이미지 폴더: 저장소 루트의 assets/profile (DB에는 파일 이름만 저장)
 const PROFILE_DIR = path.join(__dirname, '..', 'assets', 'profile');
 fs.mkdirSync(PROFILE_DIR, { recursive: true });
-// 프로필 사진은 관계 단계(2단계 사진 공개)에 따라 보여 주므로 정적 공개 경로를 두지 않고 /user-profile/:id에서 권한을 확인한다
+// 프로필 사진은 관계 단계(2단계 사진 공개)에 따라 보여 주므로 정적 공개 경로를 두지 않고 photos.js에서 권한을 확인한다
 
 // JWT 검증 미들웨어: Authorization: Bearer <token>
 function requireAuth(req, res, next) {
@@ -198,23 +197,11 @@ function leaveMatching(userId) {
   clearMatch(userId);
 }
 
-// 프로필 이미지 저장 경로 및 파일명 지정
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, PROFILE_DIR);
-  },
-  filename: function (req, file, cb) {
-    // 임시 이름으로 저장한 뒤 업로드 처리에서 <id>.png로 바꾼다
-    cb(null, `upload-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.tmp`);
-  }
+// 프로필 사진 (여러 장)
+const photos = require('./photos')({
+  db, dir: PROFILE_DIR, requireAuth, requireSelf, uploadLimiter, partnerStep,
 });
-const upload = multer({
-  storage: storage,
-  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 5 },
-  fileFilter: function (req, file, cb) {
-    cb(null, ['image/png', 'image/jpeg', 'image/webp'].includes(file.mimetype));
-  },
-});
+app.use(photos.router);
 
 // 매칭 API 엔드포인트
 app.get('/match', requireAuth, (req, res) => {
@@ -495,45 +482,6 @@ app.post('/signup', authLimiter, async (req, res) => {
   }
 });
 
-// 프로필 이미지 업로드 API (id 기반으로 저장)
-app.post('/upload-profile-image', uploadLimiter, requireAuth, upload.single('profile_image'), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'PNG · JPEG · WebP 이미지(5MB 이하)를 올려주세요.' });
-    }
-    const oldPath = req.file.path;
-    // 파일 내용의 시그니처로 실제 이미지인지 다시 확인한다 (MIME 헤더는 클라이언트가 정한다)
-    const head = Buffer.alloc(12);
-    const fd = fs.openSync(oldPath, 'r');
-    fs.readSync(fd, head, 0, 12, 0);
-    fs.closeSync(fd);
-    const isPng = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-    const isJpeg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
-    const isWebp = head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP';
-    if (!isPng && !isJpeg && !isWebp) {
-      fs.rmSync(oldPath, { force: true });
-      return res.status(400).json({ error: '이미지 파일만 올릴 수 있습니다.' });
-    }
-    const userId = req.user.id;
-
-    // 3. id.png로 파일명 변경
-    const newPath = path.join(req.file.destination, `${userId}.png`);
-    fs.renameSync(oldPath, newPath);
-
-    const profileImagePath = `assets/profile/${userId}.png`;
-
-    // 4. DB에 이미지 경로 업데이트 (id 기준)
-    await db.query(
-      'UPDATE users SET profile_image = ? WHERE id = ?',
-      [profileImagePath, userId]
-    );
-    return res.status(200).json({ message: '이미지 업로드 성공', profile_image: profileImagePath });
-  } catch (err) {
-    console.error('프로필 이미지 업로드 오류:', err);
-    return res.status(500).json({ error: '서버 오류' });
-  }
-});
-
 // 로그인 API
 app.post('/login', authLimiter, async (req, res) => {
   const { username, password } = req.body;
@@ -694,32 +642,6 @@ app.post('/call-partner/step', requireAuth, async (req, res) => {
   }
 });
 
-// 프로필 이미지 반환 API (id 기반)
-app.get('/user-profile/:id', requireAuth, async (req, res) => {
-  const userId = parseInt(req.params.id, 10);
-  if (!userId) return res.status(400).send('잘못된 요청');
-  try {
-    // 본인 사진이거나, 두 사람 모두 동의해 2단계(사진 공개) 이상인 상대의 사진만 보여 준다
-    if (userId !== req.user.id && (await partnerStep(req.user.id, userId)) < 2) {
-      return res.status(403).send('사진 공개 전입니다');
-    }
-    const [rows] = await db.query('SELECT profile_image FROM users WHERE id = ?', [userId]);
-    if (rows.length === 0 || !rows[0].profile_image) {
-      return res.status(404).send('이미지 없음');
-    }
-    // 경로 구분자 통일
-    // DB 값과 관계없이 프로필 폴더 안의 <id>.png만 보낸다
-    const absPath = path.join(PROFILE_DIR, `${userId}.png`);
-    res.set('Cache-Control', 'private, no-store');
-    return res.sendFile(absPath, (err) => {
-      if (err && !res.headersSent) res.status(404).send('이미지 없음');
-    });
-  } catch (err) {
-    console.error('프로필 이미지 반환 오류:', err);
-    return res.status(500).send('서버 오류');
-  }
-});
-
 // 내 채팅방 목록 조회 API
 app.get('/chat-rooms/:userId', requireAuth, requireSelf, async (req, res) => {
   const userId = req.user.id;
@@ -781,7 +703,6 @@ app.get('/date-partners/:userId', requireAuth, requireSelf, async (req, res) => 
       `SELECT 
          cp.partner_id, 
          u.nickname, 
-         u.profile_image, 
          u.latitude, 
          u.longitude
        FROM call_partners cp
@@ -831,6 +752,60 @@ app.get('/users/:userId', requireAuth, async (req, res) => {
   }
 });
 
+// 내 정보: 설정 화면에서 보고 고친다
+app.get('/users/:userId/profile', requireAuth, requireSelf, async (req, res) => {
+  try {
+    const [rows] = await db.query(
+      'SELECT username, nickname, interests FROM users WHERE id = ?', [req.user.id]);
+    if (rows.length === 0) return res.status(404).json({ error: '유저를 찾을 수 없습니다.' });
+    return res.json(rows[0]);
+  } catch (err) {
+    console.error('내 정보 조회 오류:', err);
+    return res.status(500).json({ error: '서버 오류' });
+  }
+});
+
+app.put('/users/:userId/profile', requireAuth, requireSelf, async (req, res) => {
+  const { nickname, interests } = req.body || {};
+  const name = typeof nickname === 'string' ? nickname.trim() : '';
+  if (!name || name.length > 30) {
+    return res.status(400).json({ error: '닉네임은 1~30자로 입력해주세요.' });
+  }
+  if (interests != null && (typeof interests !== 'string' || interests.length > 200)) {
+    return res.status(400).json({ error: '관심사는 200자까지 쓸 수 있어요.' });
+  }
+  try {
+    await db.query('UPDATE users SET nickname = ?, interests = ? WHERE id = ?',
+      [name, interests?.trim() || null, req.user.id]);
+    return res.json({ success: true, nickname: name });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ error: '이미 쓰고 있는 닉네임이에요. 다른 닉네임을 입력해주세요.' });
+    }
+    console.error('내 정보 수정 오류:', err);
+    return res.status(500).json({ error: '서버 오류' });
+  }
+});
+
+app.put('/users/:userId/password', authLimiter, requireAuth, requireSelf, async (req, res) => {
+  const { current, next } = req.body || {};
+  if (typeof current !== 'string' || typeof next !== 'string' || next.length < 8 || next.length > 72) {
+    return res.status(400).json({ error: '비밀번호는 8~72자로 입력해주세요.' });
+  }
+  try {
+    const [rows] = await db.query('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
+    // 401은 앱에서 로그인이 만료된 것으로 다루므로 쓰지 않는다
+    if (rows.length === 0 || !(await bcrypt.compare(current, rows[0].password_hash))) {
+      return res.status(403).json({ error: '지금 비밀번호가 맞지 않아요.' });
+    }
+    await db.query('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(next, 10), req.user.id]);
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('비밀번호 변경 오류:', err);
+    return res.status(500).json({ error: '서버 오류' });
+  }
+});
+
 // 주소(위치) 갱신: 장소 추천에 쓰는 내 좌표를 현재 위치로 바꾼다
 app.put('/users/:id/location', requireAuth, requireSelf, async (req, res) => {
   const latitude = Number(req.body.latitude);
@@ -854,6 +829,8 @@ app.delete('/users/:id', requireAuth, requireSelf, async (req, res) => {
   const userId = req.user.id;
   const conn = await db.getConnection();
   try {
+    // 행은 users와 함께 지워지므로 파일 이름을 먼저 읽어 둔다
+    const files = (await photos.photosOf(userId)).map((photo) => photo.file);
     await conn.beginTransaction();
     const [rooms] = await conn.query(
       'SELECT id FROM chat_rooms WHERE user1_id = ? OR user2_id = ?', [userId, userId]);
@@ -868,7 +845,7 @@ app.delete('/users/:id', requireAuth, requireSelf, async (req, res) => {
     if (result.affectedRows === 0) {
       return res.status(404).json({ error: '유저를 찾을 수 없습니다.' });
     }
-    fs.rmSync(path.join(PROFILE_DIR, `${userId}.png`), { force: true });
+    files.forEach(photos.remove);
     return res.json({ success: true });
   } catch (err) {
     await conn.rollback();
@@ -1056,7 +1033,24 @@ app.use((err, req, res, next) => {
   return res.status(500).json({ error: '서버 오류' });
 });
 
+// 새 표가 없으면 사진과 채팅이 하나씩 실패하므로, 적용할 파일을 알려 주고 시작하지 않는다
+async function checkSchema() {
+  const needed = [
+    ['profile_photos', 'file', '001-profile-photos.sql'],
+  ];
+  const [columns] = await db.query(
+    'SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = DATABASE()');
+  const existing = new Set(columns.map(({ t, c }) => `${t}.${c}`.toLowerCase()));
+  const missing = needed.filter(([table, column]) => !existing.has(`${table}.${column}`));
+  if (missing.length === 0) return;
+  console.error(`DB에 다음 파일을 먼저 적용해야 합니다: ${missing.map(([, , file]) => `server/migrations/${file}`).join(', ')}`);
+  process.exit(1);
+}
+
 const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => {
-  console.log(`서버가 포트 ${PORT}에서 실행 중입니다`);
-}); 
+checkSchema()
+  // DB가 잠시 꺼져 있을 때는 지금까지처럼 서버를 띄우고 요청마다 다시 시도한다
+  .catch((err) => console.error('DB 스키마를 확인하지 못했습니다:', err.code || err.message))
+  .then(() => server.listen(PORT, () => {
+    console.log(`서버가 포트 ${PORT}에서 실행 중입니다`);
+  })); 

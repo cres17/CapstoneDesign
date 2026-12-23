@@ -33,10 +33,7 @@ class _MainScreenState extends State<MainScreen> {
   void _select(int index) => setState(() => _selectedIndex = index);
 
   Widget _buildPage() => switch (_selectedIndex) {
-    1 => CallHistoryScreen(
-      onOpenPlaces: () => _select(2),
-      onOpenChat: () => _select(3),
-    ),
+    1 => CallHistoryScreen(onOpenPlaces: () => _select(2)),
     2 => const DateRecommendationScreen(),
     3 => const ChatScreen(),
     4 => const SettingsScreen(),

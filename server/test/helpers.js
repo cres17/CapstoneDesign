@@ -24,7 +24,7 @@ async function connectDb() {
 async function resetDb(conn) {
   await conn.query(`
     SET FOREIGN_KEY_CHECKS = 0;
-    DROP TABLE IF EXISTS chat_messages, chat_rooms, call_partners, users;
+    DROP TABLE IF EXISTS chat_messages, chat_rooms, call_partners, profile_photos, users;
     SET FOREIGN_KEY_CHECKS = 1;
   `);
   const schema = fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8');
@@ -90,6 +90,16 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// 파일 하나를 multipart로 올린다
+async function upload(baseUrl, urlPath, field, bytes, { token, type = 'image/png' } = {}) {
+  const form = new FormData();
+  form.append(field, new Blob([bytes], { type }), 'photo');
+  const res = await fetch(baseUrl + urlPath, {
+    method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form,
+  });
+  return { status: res.status, json: await res.json().catch(() => null) };
+}
+
 async function request(baseUrl, method, urlPath, { token, body } = {}) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -130,5 +140,5 @@ function waitFor(socket, event, ms = 1000) {
 
 module.exports = {
   JWT_SECRET, connectDb, resetDb, createUser, tokenFor, startServer, stopServer,
-  sleep, request, connectSocket, waitFor,
+  sleep, request, upload, connectSocket, waitFor,
 };

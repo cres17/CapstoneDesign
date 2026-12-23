@@ -11,7 +11,6 @@ import '../../widgets/confirm_dialog.dart';
 import '../../widgets/hearts.dart';
 import '../../widgets/soft/soft_panel.dart';
 import '../../widgets/state_message.dart';
-import '../call_history_screen.dart' show NicknameLoader;
 
 class PredictionScreen extends StatefulWidget {
   const PredictionScreen({

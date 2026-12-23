@@ -16,6 +16,7 @@ import 'package:capstone_porj/screens/settings/settings_screen.dart';
 import 'package:capstone_porj/screens/splash/splash_screen.dart';
 import 'package:capstone_porj/services/daon_api.dart';
 import 'package:capstone_porj/widgets/hearts.dart';
+import 'package:capstone_porj/widgets/photo_pager.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -31,6 +32,10 @@ Widget _milestone({required int step}) => MilestoneScreen(
   partnerName: '이름이아주아주긴상대방',
   step: step,
 );
+
+ChatOpener _recordChat(List<(int, String)> opened) =>
+    (_, {required api, required partnerId, required nickname}) async =>
+        opened.add((partnerId, nickname));
 
 void main() {
   setUp(() {
@@ -81,7 +86,7 @@ void main() {
       () => ChatScreen(api: fakeApi(), loadNicknames: loadNicknames),
       true,
     ),
-    '설정': (() => const SettingsScreen(), true),
+    '설정': (() => SettingsScreen(api: fakeApi()), true),
     '사진이 공개된 순간': (() => _milestone(step: 2), false),
     '데이트에 동의한 순간': (() => _milestone(step: 3), false),
   };
@@ -125,7 +130,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('통화 2회'), findsOneWidget);
       expect(find.bySemanticsLabel('3단계 중 1단계, 통화'), findsOneWidget);
-      expect(find.byType(FilledButton), findsOneWidget);
+      expect(find.text('데이트에 답하기'), findsNothing);
 
       await tester.tap(find.text('사진 공개에 답하기'));
       await tester.pumpAndSettle();
@@ -225,13 +230,13 @@ void main() {
         'jwtToken': 'token',
         'seen_relationship_steps': jsonEncode({'2': 1, '3': 2, '4': 2}),
       });
-      var opened = 0;
+      final opened = <(int, String)>[];
       await tester.pumpWidget(
         app(
           CallHistoryScreen(
             api: fakeApi(),
             loadNicknames: loadNicknames,
-            onOpenChat: () => opened++,
+            openChat: _recordChat(opened),
           ),
           tab: true,
         ),
@@ -241,8 +246,52 @@ void main() {
       expect(find.text('노을'), findsOneWidget);
       await tester.tap(find.text('채팅하기'));
       await tester.pumpAndSettle();
-      expect(opened, 1);
+      expect(opened, [(4, '노을')]);
       expect(find.byType(MilestoneScreen), findsNothing);
+    });
+
+    testWidgets('데이트 단계인 상대는 채팅하기가 바로 보인다', (tester) async {
+      final opened = <(int, String)>[];
+      await tester.pumpWidget(
+        app(
+          CallHistoryScreen(
+            api: fakeApi(),
+            loadNicknames: loadNicknames,
+            openChat: _recordChat(opened),
+          ),
+          tab: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('채팅하기'), 200);
+      await tester.tap(find.text('채팅하기'));
+      await tester.pumpAndSettle();
+      expect(opened, [(4, '노을')]);
+    });
+
+    testWidgets('공개된 사진이 여러 장이면 옆으로 넘겨 본다', (tester) async {
+      final sent = <http.Request>[];
+      await tester.pumpWidget(
+        app(
+          CallHistoryScreen(
+            api: fakeApi(sent: sent),
+            loadNicknames: loadNicknames,
+          ),
+          tab: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('초여름 사진 크게 보기'));
+      await tester.pumpAndSettle();
+      expect(sent.last.url.path, '/users/3/photos');
+      PageDots dots() => tester.widget(find.byType(PageDots));
+      expect((dots().count, dots().index), (3, 0));
+      await tester.drag(find.byType(PageView), const Offset(-500, 0));
+      await tester.pumpAndSettle();
+      expect(dots().index, 1);
+      await tester.tap(find.text('닫기'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PageView), findsNothing);
     });
 
     testWidgets('불러오지 못하면 이유와 다시 시도를 보여 준다', (tester) async {
@@ -270,6 +319,110 @@ void main() {
       await tester.tap(find.text('다시 시도'));
       await tester.pumpAndSettle();
       expect(find.text('아직 통화내역이 없어요'), findsOneWidget);
+    });
+  });
+
+  group('설정', () {
+    Future<List<http.Request>> open(
+      WidgetTester tester, {
+      Map<String, http.Response Function(http.Request)> overrides = const {},
+    }) async {
+      final sent = <http.Request>[];
+      await tester.pumpWidget(
+        app(
+          SettingsScreen(api: fakeApi(sent: sent, overrides: overrides)),
+          tab: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      return sent;
+    }
+
+    testWidgets('다른 사진을 대표로 정하고, 대표 사진에는 그 버튼이 없다', (tester) async {
+      final sent = await open(tester);
+      expect(find.bySemanticsLabel('내 사진 1, 대표 사진'), findsOneWidget);
+      expect(find.bySemanticsLabel('사진 추가'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('내 사진 1, 대표 사진'));
+      await tester.pumpAndSettle();
+      expect(find.text('대표 사진으로 하기'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.bySemanticsLabel('내 사진 2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('대표 사진으로 하기'));
+      await tester.pumpAndSettle();
+      final put = sent.singleWhere((request) => request.method == 'PUT');
+      expect(put.url.path, '/users/1/photos/main');
+      expect(jsonDecode(put.body), {'photoId': 12});
+      expect(find.text('대표 사진을 바꿨어요.'), findsOneWidget);
+    });
+
+    testWidgets('여섯 장이면 더 올리지 못하고, 한 장이면 지우지 못한다', (tester) async {
+      await open(
+        tester,
+        overrides: {
+          '/users/1/photos': (_) => json({'photos': [1, 2, 3, 4, 5, 6]}),
+        },
+      );
+      expect(find.bySemanticsLabel('내 사진 6'), findsOneWidget);
+      expect(find.bySemanticsLabel('사진 추가'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+
+      await open(
+        tester,
+        overrides: {
+          '/users/1/photos': (_) => json({'photos': [1]}),
+        },
+      );
+      await tester.tap(find.bySemanticsLabel('내 사진 1, 대표 사진'));
+      await tester.pumpAndSettle();
+      expect(find.text('사진 지우기'), findsNothing);
+    });
+
+    testWidgets('저장된 관심사를 고쳐 닉네임과 함께 보낸다', (tester) async {
+      final sent = await open(tester);
+      await tester.tap(find.text('개인 정보'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), ' 새이름 ');
+      await tester.tap(find.text('독서'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('저장하기'));
+      await tester.tap(find.text('저장하기'));
+      await tester.pumpAndSettle();
+      final put = sent.singleWhere((request) => request.method == 'PUT');
+      expect(jsonDecode(put.body), {'nickname': '새이름', 'interests': '3,4,8'});
+      expect(find.text('새이름'), findsOneWidget);
+    });
+
+    testWidgets('새 비밀번호가 서로 다르면 보내지 않고, 거절되면 이유를 보여 준다', (tester) async {
+      final sent = await open(
+        tester,
+        overrides: {
+          '/users/1/password':
+              (_) => json({'error': '지금 비밀번호가 맞지 않아요.'}, 403),
+        },
+      );
+      await tester.tap(find.text('비밀번호 바꾸기'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'old-password');
+      await tester.enterText(fields.at(1), 'new-password');
+      await tester.enterText(fields.at(2), 'other-password');
+      await tester.tap(find.text('바꾸기'));
+      await tester.pumpAndSettle();
+      expect(find.text('새 비밀번호와 달라요'), findsOneWidget);
+      expect(sent.where((request) => request.method == 'PUT'), isEmpty);
+
+      await tester.enterText(fields.at(2), 'new-password');
+      await tester.tap(find.text('바꾸기'));
+      await tester.pumpAndSettle();
+      expect(find.text('지금 비밀번호가 맞지 않아요.'), findsOneWidget);
+      expect(jsonDecode(sent.last.body), {
+        'current': 'old-password',
+        'next': 'new-password',
+      });
     });
   });
 

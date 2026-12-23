@@ -100,6 +100,19 @@ DaonApi fakeApi({
       });
     }
     if (path.startsWith('/chat-messages/')) return json({'messages': []});
+    if (path.endsWith('/photos') && request.method == 'GET') {
+      return json({
+        'photos': [11, 12, 13],
+        'max': 6,
+      });
+    }
+    if (path.endsWith('/profile') && request.method == 'GET') {
+      return json({
+        'username': 'junseok',
+        'nickname': '준석',
+        'interests': '4,8',
+      });
+    }
     return json({'success': true, 'step': 1});
   }),
 );

@@ -108,7 +108,7 @@ void main() {
             ),
           ),
         ),
-    '12-settings': () => app(const SettingsScreen(), tab: true),
+    '12-settings': () => app(SettingsScreen(api: fakeApi()), tab: true),
     '13-finding':
         () => app(const Padding(
           padding: EdgeInsets.all(24),

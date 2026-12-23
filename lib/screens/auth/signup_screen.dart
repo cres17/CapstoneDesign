@@ -9,33 +9,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../constants/app_colors.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/busy_button.dart';
+import '../../widgets/interest_chips.dart';
 import '../../widgets/labeled_field.dart';
 import '../../widgets/partner_avatar.dart';
 
 /// 서버에는 목록의 순서(1부터)를 쉼표로 이어 저장하므로 순서를 바꾸지 않는다.
-const List<String> interestList = [
-  '영화/드라마 감상',
-  '음악 감상',
-  '독서',
-  '운동/스포츠',
-  '여행',
-  '요리/베이킹',
-  '게임',
-  '사진/영상 촬영',
-  '미술/공예',
-  '패션/뷰티',
-  'IT/테크',
-  '자동차/오토바이',
-  '반려동물',
-  '자기계발/공부',
-  '봉사활동',
-  '투자/재테크',
-  '건강/피트니스',
-  '맛집 탐방',
-  '춤/댄스',
-  '가드닝/식물 키우기',
-];
-
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
 
@@ -109,12 +87,11 @@ class _SignupScreenState extends State<SignupScreen> {
       if (position == null) {
         error = '데이트 장소를 찾으려면 위치가 필요해요. 위치 서비스를 켜고 권한을 허용해주세요.';
       } else {
-        final order = _interests.toList()..sort();
         error = await AuthService.signup(
           _id.text.trim(),
           _password.text.trim(),
           _nickname.text.trim(),
-          order.map((index) => index + 1).join(','),
+          encodeInterests(_interests),
           _gender,
           latitude: position.latitude,
           longitude: position.longitude,
@@ -253,34 +230,14 @@ class _SignupScreenState extends State<SignupScreen> {
                 ),
                 LabeledField(
                   label: '관심사 선택',
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (var i = 0; i < interestList.length; i++)
-                        FilterChip(
-                          label: Text(interestList[i]),
-                          labelStyle: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight:
-                                _interests.contains(i)
-                                    ? FontWeight.w700
-                                    : FontWeight.w400,
-                            color:
-                                _interests.contains(i)
-                                    ? Colors.white
-                                    : AppColors.ink,
-                          ),
-                          selected: _interests.contains(i),
-                          onSelected:
-                              (selected) => setState(
-                                () =>
-                                    selected
-                                        ? _interests.add(i)
-                                        : _interests.remove(i),
-                              ),
-                        ),
-                    ],
+                  child: InterestChips(
+                    selected: _interests,
+                    onChanged: (index, selected) => setState(
+                      () =>
+                          selected
+                              ? _interests.add(index)
+                              : _interests.remove(index),
+                    ),
                   ),
                 ),
                 if (_error != null) ...[
