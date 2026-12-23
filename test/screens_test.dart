@@ -49,7 +49,7 @@ ChatOpener _recordChat(List<(int, String)> opened) =>
         opened.add((partnerId, nickname));
 
 void main() {
-  setUpAll(holdPlacePhotos);
+  setUpAll(holdPhotos);
   setUp(() {
     SharedPreferences.setMockInitialValues({
       'user_id': 1,

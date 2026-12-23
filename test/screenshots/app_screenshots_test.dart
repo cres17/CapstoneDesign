@@ -31,7 +31,7 @@ import '../support/screen_fixture.dart';
 void main() {
   const enabled = bool.fromEnvironment('SCREENSHOTS');
 
-  setUpAll(holdPlacePhotos);
+  setUpAll(holdPhotos);
   setUpAll(() async {
     final manifest =
         jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
