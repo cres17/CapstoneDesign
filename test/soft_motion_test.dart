@@ -86,7 +86,7 @@ void main() {
       ListView(
         children: [
           HeartGauge(score: score),
-          MiddlePointStage(searching: searching),
+          MiddlePointStage(searching: searching, partnerName: '노을'),
         ],
       ),
       tab: true,

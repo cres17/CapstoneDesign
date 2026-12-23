@@ -213,7 +213,9 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       app(
-        const Center(child: MiddlePointStage(searching: true)),
+        const Center(
+          child: MiddlePointStage(searching: true, partnerName: '노을'),
+        ),
         tab: true,
         animate: true,
       ),
