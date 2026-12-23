@@ -5,17 +5,21 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../../config/app_config.dart';
 import '../../constants/app_colors.dart';
 import '../../models/chat.dart';
+import '../../models/date_spot.dart';
 import '../../services/api_auth.dart';
 import '../../services/auth_service.dart';
 import '../../services/daon_api.dart';
 import '../../services/nickname_service.dart';
 import '../../utils/date_label.dart';
 import '../../widgets/partner_avatar.dart';
+import '../../widgets/place/place_cards.dart';
 import '../../widgets/soft/soft_motion.dart';
 import '../../widgets/soft_card.dart';
 import '../../widgets/speech_bubble.dart';
 import '../../widgets/state_message.dart';
 import '../../widgets/tag.dart';
+import '../date_recommendation/date_recommendation_screen.dart';
+import '../date_recommendation/place_detail_screen.dart';
 
 typedef ChatOpener =
     Future<void> Function(
@@ -34,11 +38,7 @@ Future<void> openChatRoom(
 }) async {
   final myUserId = int.tryParse(await AuthService.getUserId() ?? '');
   if (myUserId == null) throw ApiException.expired;
-  final rooms = await api.chatRooms();
-  final room = rooms.where((room) => room.partnerId == partnerId).firstOrNull;
-  if (room == null) {
-    throw const ApiException('채팅방을 찾지 못했어요. 잠시 후 다시 시도해주세요.');
-  }
+  final room = await api.chatRoomWith(partnerId);
   if (!context.mounted) return;
   await Navigator.push(
     context,
@@ -282,10 +282,12 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
       })
       ..on('receiveMessage', (data) {
         if (!mounted || data is! Map || data['roomId'] != widget.roomId) return;
-        setState(
-          () =>
-              _messages = [...?_messages, ChatMessage.fromJson(data)],
-        );
+        final message = ChatMessage.fromJson(data);
+        // 목록을 다시 읽는 사이에 온 메시지는 이미 들어 있을 수 있다
+        final known =
+            message.id != null &&
+            (_messages ?? const []).any((other) => other.id == message.id);
+        if (!known) setState(() => _messages = [...?_messages, message]);
       })
       ..on('messageError', (data) {
         if (!mounted || data is! Map) return;
@@ -316,6 +318,54 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     if (text.isEmpty || !_connected) return;
     _socket?.emit('sendMessage', {'roomId': widget.roomId, 'message': text});
     _controller.clear();
+  }
+
+  /// 장소를 공유하고 나면 이 채팅방으로 돌아온다.
+  void _returnHere(ModalRoute<Object?>? room) {
+    if (!mounted) return;
+    Navigator.popUntil(context, (route) => route == room || route.isFirst);
+    _load();
+  }
+
+  void _findPlace() {
+    final room = ModalRoute.of(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder:
+            (_) => Scaffold(
+              body: DateRecommendationScreen(
+                api: _api,
+                partnerId: widget.partnerId,
+                fixedPartner: true,
+                openChat:
+                    (
+                      _, {
+                      required api,
+                      required partnerId,
+                      required nickname,
+                    }) async => _returnHere(room),
+              ),
+            ),
+      ),
+    );
+  }
+
+  void _openPlace(DateSpot spot) {
+    final room = ModalRoute.of(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder:
+            (_) => PlaceDetailScreen(
+              api: _api,
+              spot: spot,
+              partnerId: widget.partnerId,
+              partnerNickname: widget.partnerNickname,
+              onShared: () => _returnHere(room),
+            ),
+      ),
+    );
   }
 
   @override
@@ -351,18 +401,22 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
                       icon: Icons.waving_hand_rounded,
                       title: '첫 메시지를 보내보세요',
                       description: '${widget.partnerNickname}님과 서로 데이트에 동의했어요.',
+                      actionLabel: '함께 갈 곳 찾기',
+                      onAction: _findPlace,
                     )
                     : ChatMessageList(
                       messages: messages,
                       myUserId: widget.myUserId,
                       partnerId: widget.partnerId,
                       settled: _settled,
+                      onOpenPlace: _openPlace,
                     ),
           ),
           _Composer(
             controller: _controller,
             enabled: _connected,
             onSend: _send,
+            onFindPlace: _findPlace,
           ),
         ],
       ),
@@ -408,6 +462,7 @@ class ChatMessageList extends StatelessWidget {
     required this.messages,
     required this.myUserId,
     required this.partnerId,
+    this.onOpenPlace,
     int? settled,
   }) : settled = settled ?? messages.length;
 
@@ -417,6 +472,9 @@ class ChatMessageList extends StatelessWidget {
   final int settled;
   final int myUserId;
   final int partnerId;
+
+  /// 공유한 장소를 눌렀을 때
+  final ValueChanged<DateSpot>? onOpenPlace;
 
   @override
   Widget build(BuildContext context) {
@@ -450,6 +508,7 @@ class ChatMessageList extends StatelessWidget {
               first: first,
               last: last,
               animated: index >= settled,
+              onOpenPlace: onOpenPlace,
             ),
           ],
         );
@@ -471,6 +530,7 @@ class _Bubble extends StatelessWidget {
     required this.first,
     required this.last,
     required this.animated,
+    required this.onOpenPlace,
   });
 
   final ChatMessage message;
@@ -479,10 +539,21 @@ class _Bubble extends StatelessWidget {
   final bool first;
   final bool last;
   final bool animated;
+  final ValueChanged<DateSpot>? onOpenPlace;
 
   @override
   Widget build(BuildContext context) {
-    final bubble = SpeechBubble(message.text, isMine: isMine, first: first);
+    final place = message.place;
+    final open = onOpenPlace;
+    final bubble =
+        place == null
+            ? SpeechBubble(message.text, isMine: isMine, first: first)
+            : PlaceMessage(
+              spot: place,
+              isMine: isMine,
+              first: first,
+              onTap: open == null ? null : () => open(place),
+            );
     return Padding(
       padding: EdgeInsets.only(bottom: last ? 14 : 6),
       child: Row(
@@ -534,11 +605,13 @@ class _Composer extends StatelessWidget {
     required this.controller,
     required this.enabled,
     required this.onSend,
+    required this.onFindPlace,
   });
 
   final TextEditingController controller;
   final bool enabled;
   final VoidCallback onSend;
+  final VoidCallback onFindPlace;
 
   @override
   Widget build(BuildContext context) {
@@ -551,6 +624,17 @@ class _Composer extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              IconButton(
+                tooltip: '함께 갈 곳 찾기',
+                style: IconButton.styleFrom(
+                  fixedSize: const Size.square(50),
+                  backgroundColor: AppColors.bubble,
+                  foregroundColor: AppColors.rose,
+                ),
+                onPressed: onFindPlace,
+                icon: const Icon(Icons.location_on_outlined, size: 25),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: controller,

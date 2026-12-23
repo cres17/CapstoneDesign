@@ -113,13 +113,18 @@ class DaonApi {
     return _list(data, 'partners').map(DatePartner.fromJson).toList();
   }
 
-  Future<List<DateSpot>> dateSpots(double latitude, double longitude) async {
+  Future<List<DateSpot>> dateSpots(
+    double latitude,
+    double longitude, {
+    PlaceCategory category = PlaceCategory.food,
+  }) async {
     final response = await _send(
       () async => _client.get(
         _uri('/api/date-spots', {
           'lat': '$latitude',
           'lng': '$longitude',
-          'rows': '30',
+          'rows': '100',
+          'type': '${category.type}',
         }),
         headers: await ApiAuth.headers(json: false),
       ),
@@ -131,12 +136,46 @@ class DaonApi {
     }
   }
 
+  Future<PlaceDetail> placeDetail(DateSpot spot) async {
+    try {
+      return PlaceDetail.fromJson(
+        await _get('/api/date-spots/${spot.id}?type=${spot.category.type}'),
+      );
+    } on FormatException {
+      throw ApiException.failed;
+    }
+  }
+
+  /// 채팅방에 장소를 공유한다. [message]가 있으면 이어서 보낸다.
+  Future<void> sharePlace(
+    DateSpot spot, {
+    required int roomId,
+    String message = '',
+  }) => _send(
+    () async => _client.post(
+      _uri('/chat-rooms/$roomId/places'),
+      headers: await ApiAuth.headers(),
+      body: jsonEncode({
+        'id': spot.id,
+        'type': spot.category.type,
+        'message': message,
+      }),
+    ),
+  );
+
   Future<List<ChatRoom>> chatRooms() async {
     final userId = await _userId();
     final data = await _get('/chat-rooms/$userId');
     return [
       for (final room in _list(data, 'rooms')) ChatRoom.fromJson(room, userId),
     ];
+  }
+
+  /// 데이트에 서로 동의하면 서버가 채팅방을 하나 만든다.
+  Future<ChatRoom> chatRoomWith(int partnerId) async {
+    final rooms = await chatRooms();
+    return rooms.where((room) => room.partnerId == partnerId).firstOrNull ??
+        (throw const ApiException('채팅방을 찾지 못했어요. 잠시 후 다시 시도해주세요.'));
   }
 
   Future<List<ChatMessage>> messages(int roomId) async {

@@ -30,11 +30,19 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _selectedIndex = 0;
 
-  void _select(int index) => setState(() => _selectedIndex = index);
+  /// 통화내역에서 고른, 장소를 함께 찾을 상대. 메뉴로 들어가면 null이다.
+  int? _placePartner;
+
+  void _select(int index, {int? placePartner}) => setState(() {
+    _selectedIndex = index;
+    _placePartner = placePartner;
+  });
 
   Widget _buildPage() => switch (_selectedIndex) {
-    1 => CallHistoryScreen(onOpenPlaces: () => _select(2)),
-    2 => const DateRecommendationScreen(),
+    1 => CallHistoryScreen(
+      onOpenPlaces: (partnerId) => _select(2, placePartner: partnerId),
+    ),
+    2 => DateRecommendationScreen(partnerId: _placePartner),
     3 => const ChatScreen(),
     4 => const SettingsScreen(),
     _ => const MainHomePage(),

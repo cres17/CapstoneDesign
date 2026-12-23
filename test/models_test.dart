@@ -63,6 +63,40 @@ void main() {
       expect(spot.mapUri.pathSegments, ['link', 'search', '국수  한 그릇 서울 광진구']);
     });
 
+    test('종류, 음식, 거리를 읽고 카페는 분류나 이름으로 가린다', () {
+      DateSpot parse(String fields) =>
+          DateSpot.parse(
+            '<response><header><resultCode>0000</resultCode></header>'
+            '<body><items><item>$fields</item></items></body></response>',
+          ).single;
+      final korean = parse(
+        '<title>솥밥집</title><contentid>1</contentid>'
+        '<contenttypeid>39</contenttypeid><cat3>A05020100</cat3>'
+        '<dist>1234.5</dist>',
+      );
+      expect((korean.id, korean.label), ('1', '한식'));
+      expect(korean.distanceLabel, '1.2km');
+      expect(
+        parse('<title>온도</title><cat3>A05020900</cat3>').category,
+        PlaceCategory.cafe,
+      );
+      // 분류 코드는 없어질 예정이라 없어도 읽는다
+      final cafe = parse('<title>언덕 커피</title><dist>30</dist>');
+      expect((cafe.category, cafe.distanceLabel), (PlaceCategory.cafe, '50m'));
+      expect(parse('<title>식당</title>').label, '맛집');
+      final museum = parse(
+        '<title>미술관 카페거리</title><contenttypeid>14</contenttypeid>',
+      );
+      expect(museum.category, PlaceCategory.culture);
+      expect(museum.distanceLabel, isNull);
+    });
+
+    test('채팅으로 받은 장소의 형식이 다르면 글로 보여 준다', () {
+      expect(DateSpot.fromShared(null), isNull);
+      expect(DateSpot.fromShared({'title': 3}), isNull);
+      expect(DateSpot.fromShared('장소'), isNull);
+    });
+
     test('TourAPI 오류 응답은 빈 목록으로 숨기지 않는다', () {
       expect(
         () => DateSpot.parse(
