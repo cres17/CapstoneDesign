@@ -28,15 +28,20 @@
 ## 화면
 
 <p align="center">
-  <img src="docs/readme/screens/home.webp" width="23%" alt="홈. 얼굴을 가린 두 사람 사이에 통화 버튼이 있다">
-  <img src="docs/readme/screens/prediction.webp" width="23%" alt="호감도 예측. 하트가 62점까지 차 있고 기본 50점에서 12점 올랐다">
-  <img src="docs/readme/screens/analysis.webp" width="23%" alt="대화 분석. 잘 드러난 부분과 아쉬운 부분을 나눠 보여 준다">
-  <img src="docs/readme/screens/history.webp" width="23%" alt="통화내역. 상대마다 통화, 사진 공개, 데이트 중 어느 단계인지 보인다">
+  <img src="docs/readme/screens/home.webp" width="100%" alt="왼쪽은 얼굴을 가린 두 사람 사이에 통화 버튼이 있는 홈, 오른쪽은 하트가 62점까지 차 있고 기본 50점에서 12점 오른 호감도 예측">
+</p>
+
+<p align="center">
+  <img src="docs/readme/screens/steps.webp" width="49%" alt="통화하고, 사진을 열고, 만나기. 상대마다 통화, 사진 공개, 데이트 중 어느 단계인지 보인다">
+  <img src="docs/readme/screens/photos.webp" width="49%" alt="서로 동의하면 얼굴이 보임. 두 사람의 사진이 공개된 화면">
 </p>
 <p align="center">
-  <img src="docs/readme/screens/photos.webp" width="23%" alt="서로 동의해 사진이 공개된 화면">
-  <img src="docs/readme/screens/chat.webp" width="23%" alt="채팅. 추천받은 식당을 카드로 공유했다">
-  <img src="docs/readme/screens/places.webp" width="23%" alt="데이트 장소. 만날 상대를 고르고 중간 지점을 찾는다">
+  <img src="docs/readme/screens/analysis.webp" width="49%" alt="대화에서 좋았던 점과 아쉬운 점. 한 말을 보여 주고 잘 드러난 부분과 아쉬운 부분을 설명한다">
+  <img src="docs/readme/screens/past.webp" width="49%" alt="통화마다 달라지는 호감도. 지난 결과 61점과 38점이 목록으로 남는다">
+</p>
+<p align="center">
+  <img src="docs/readme/screens/places.webp" width="49%" alt="두 사람의 중간에서 만날 곳. 가운데에서 400m 떨어진 식당을 추천한다">
+  <img src="docs/readme/screens/chat.webp" width="49%" alt="마음에 든 곳은 채팅으로. 식당 카드를 보내고 여는 시간과 쉬는 날을 확인한다">
 </p>
 
 화면에 나오는 사람과 점수, 가게는 모두 예시입니다.
