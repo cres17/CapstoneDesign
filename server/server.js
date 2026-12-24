@@ -118,6 +118,23 @@ function recentCall(a, b) {
   return call && Date.now() - call.at < RECENT_CALL_MS ? call : null;
 }
 
+// 아직 받지 않은 전화. 걸려 온 적 없는 전화를 수락했다고 보내 통화 상대로 기록되는 것을 막는다
+const RINGING_MS = 2 * 60 * 1000;
+const ringing = new Map(); // '건 사람>받을 사람' -> 건 시각
+function ring(caller, callee) {
+  const now = Date.now();
+  for (const [key, at] of ringing) {
+    if (now - at >= RINGING_MS) ringing.delete(key);
+  }
+  ringing.set(`${caller}>${callee}`, now);
+}
+function answerRing(caller, callee) {
+  const key = `${caller}>${callee}`;
+  const at = ringing.get(key);
+  ringing.delete(key);
+  return at !== undefined && Date.now() - at < RINGING_MS;
+}
+
 // 통화 한 번을 양쪽 방향에 1회씩 기록한다. 이미 센 통화면 아무것도 하지 않는다.
 // 관계 단계(step)와 동의 상태는 건드리지 않는다 (다시 통화해도 사진 공개·데이트 단계가 유지된다)
 // 겹쳐 들어온 요청은 같은 저장을 함께 기다리고, 실패하면 다음 요청에서 다시 시도한다
@@ -174,6 +191,7 @@ io.use((socket, next) => {
 // MySQL 커넥션 풀 생성
 const db = mysql.createPool({
   host: process.env.DB_HOST,
+  port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_DATABASE,
@@ -269,6 +287,7 @@ io.on('connection', (socket) => {
     console.log(`통화 요청: ${socket.userId} -> ${callee}`);
     
     if (activeUsers[callee]?.socketId) {
+      ring(caller, callee);
       io.to(activeUsers[callee].socketId).emit('incomingCall', {
         caller: socket.userId,
         offer: data.offer
@@ -376,6 +395,10 @@ io.on('connection', (socket) => {
     const ongoing = recentCall(socket.userId, caller);
     if (ongoing && !ongoing.ended) {
       console.log(`중복 수락 알림 무시: ${callKey(socket.userId, caller)}`);
+      return;
+    }
+    if (!answerRing(caller, socket.userId)) {
+      console.log(`걸려 온 적 없는 전화의 수락 무시: ${callKey(socket.userId, caller)}`);
       return;
     }
     rememberCall(socket.userId, caller);

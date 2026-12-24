@@ -91,6 +91,17 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// check가 참 값을 돌려줄 때까지 기다렸다가 그 값을 돌려준다. 시간 안에 오지 않으면 마지막 값
+async function until(check, ms = 3000) {
+  const deadline = Date.now() + ms;
+  let value = await check();
+  while (!value && Date.now() < deadline) {
+    await sleep(25);
+    value = await check();
+  }
+  return value;
+}
+
 // 파일 하나를 multipart로 올린다
 async function upload(baseUrl, urlPath, field, bytes, { token, type = 'image/png' } = {}) {
   const form = new FormData();
@@ -141,5 +152,5 @@ function waitFor(socket, event, ms = 1000) {
 
 module.exports = {
   JWT_SECRET, connectDb, resetDb, createUser, tokenFor, startServer, stopServer,
-  sleep, request, upload, connectSocket, waitFor,
+  sleep, until, request, upload, connectSocket, waitFor,
 };

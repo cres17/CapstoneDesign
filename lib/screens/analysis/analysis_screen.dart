@@ -31,7 +31,7 @@ class AnalysisScreen extends StatefulWidget {
 
 class _AnalysisScreenState extends State<AnalysisScreen> {
   late final AnalysisStorageService _storage =
-      widget.storage ?? AnalysisStorageService();
+      widget.storage ?? const AnalysisStorageService();
   late final AnalysisPredictionProvider _results;
   List<Map<String, dynamic>>? _records;
   Map<String, String> _nicknames = {};

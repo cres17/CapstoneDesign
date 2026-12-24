@@ -1,3 +1,5 @@
+import 'package:shared_preferences/shared_preferences.dart';
+
 /// 분석·예측 기록 목록을 다루는 규칙. 두 저장소가 같은 규칙을 쓴다.
 ///
 /// 항목은 통화 하나의 결과이며 `isProcessing`이면 아직 결과를 기다리는 중,
@@ -9,6 +11,10 @@ class CallRecords {
   static const staleAfter = Duration(minutes: 10);
 
   static const interruptedMessage = '앱이 종료되어 결과를 만들지 못했어요.';
+
+  /// 지금 로그인한 계정. 로그인하지 않았으면 null
+  static Future<int?> currentUser() async =>
+      (await SharedPreferences.getInstance()).getInt('user_id');
 
   static Map<String, dynamic> processing({
     required String callId,

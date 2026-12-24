@@ -117,6 +117,8 @@ test('수락한 통화의 종료를 두 번 보내도 통화 기록은 한 번�
   await h.sleep(100);
 
   const accepted = h.waitFor(a, 'callAccepted');
+  a.emit('call', { callee: bob, offer: { sdp: 'x', type: 'offer' } });
+  assert.ok(await h.waitFor(b, 'incomingCall'));
   b.emit('acceptCall', { caller: String(alice) });
   assert.equal((await accepted).acceptor, String(bob));
 
@@ -124,11 +126,39 @@ test('수락한 통화의 종료를 두 번 보내도 통화 기록은 한 번�
   a.emit('endCall', { target: String(bob) });
   a.emit('endCall', { target: String(bob) });
   assert.ok(await ended);
-  await h.sleep(300);
 
-  const [rows] = await conn.query('SELECT count FROM call_partners WHERE user_id = ? AND partner_id = ?', [alice, bob]);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].count, 1);
+  // 통화내역 요청도 같은 저장을 기다리므로, 끝나면 두 번째 종료까지 반영되어 있다
+  const read = async () => (await conn.query(
+    'SELECT count FROM call_partners WHERE user_id = ? AND partner_id = ?', [alice, bob]))[0];
+  await h.until(async () => (await read()).length > 0);
+  const saved = await h.request(srv.baseUrl, 'POST', '/api/call-history', {
+    token: h.tokenFor(alice), body: { partner_id: bob },
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await read()).map((row) => row.count), [1]);
+});
+
+test('걸려 온 적 없는 전화를 수락했다고 보내도 통화한 것이 되지 않는다', async () => {
+  const a = await connect(alice);
+  const c = await connect(carol);
+  a.emit('register');
+  c.emit('register');
+  await h.sleep(100);
+
+  const accepted = h.waitFor(a, 'callAccepted', 500);
+  c.emit('acceptCall', { caller: String(alice) });
+  assert.equal(await accepted, null);
+  const saved = await h.request(srv.baseUrl, 'POST', '/api/call-history', {
+    token: h.tokenFor(carol), body: { partner_id: alice },
+  });
+  assert.equal(saved.status, 403);
+
+  // 내가 건 전화를 내가 수락할 수도 없다
+  c.emit('call', { callee: alice, offer: { sdp: 'x', type: 'offer' } });
+  assert.ok(await h.waitFor(a, 'incomingCall'));
+  const own = h.waitFor(a, 'callAccepted', 500);
+  c.emit('acceptCall', { caller: String(alice) });
+  assert.equal(await own, null);
 });
 
 test('수락하지 않은 상대와의 통화 종료는 기록되지 않는다', async () => {

@@ -5,8 +5,12 @@ import 'package:path_provider/path_provider.dart';
 
 import 'call_records.dart';
 
+/// 대화 원문이 들어 있어 계정마다 파일을 따로 둔다. 로그아웃해도 남지만 다른 계정에서는 보이지 않는다.
 class AnalysisStorageService {
-  static const String _fileName = 'analysis_results.json';
+  const AnalysisStorageService({this.owner});
+
+  /// 기록의 주인. 없으면 지금 로그인한 계정이다.
+  final Future<int?>? owner;
 
   /// 분석 결과를 저장한다. 같은 통화의 '분석 중' 항목은 결과로 바뀐다.
   Future<void> saveAnalysis(Map<String, dynamic> analysis) async {
@@ -47,6 +51,12 @@ class AnalysisStorageService {
 
   Future<File> _getFile() async {
     final dir = await getApplicationDocumentsDirectory();
-    return File('${dir.path}/$_fileName');
+    final userId = await (owner ?? CallRecords.currentUser());
+    final file = File('${dir.path}/analysis_results_$userId.json');
+    // 계정을 나누기 전에 저장한 기록은 지금 로그인해 있는 계정의 것으로 본다
+    final shared = File('${dir.path}/analysis_results.json');
+    return userId != null && await shared.exists() && !await file.exists()
+        ? shared.rename(file.path)
+        : file;
   }
 }

@@ -4,8 +4,11 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:capstone_porj/config/app_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:capstone_porj/services/analysis_storage_service.dart';
 import 'package:capstone_porj/services/api_auth.dart';
+import 'package:capstone_porj/services/prediction_storage_service.dart';
 import 'package:capstone_porj/services/seen_steps.dart';
+import 'package:capstone_porj/utils/app_log.dart';
 
 /// 내 사용자 id와 이 기기에 있는 내 사진.
 typedef MyPhoto = ({int? userId, File? file});
@@ -193,6 +196,7 @@ class AuthService {
         headers: headers,
       );
       if (response.statusCode == 200) {
+        await _deleteRecords();
         await logout();
         return null;
       }
@@ -200,6 +204,16 @@ class AuthService {
       return data['error'] ?? '회원탈퇴에 실패했습니다.';
     } catch (_) {
       return '서버에 연결할 수 없습니다.';
+    }
+  }
+
+  /// 이 기기에 저장한 대화 분석과 호감도 기록을 지운다. 지우지 못해도 탈퇴는 이미 끝났다.
+  static Future<void> _deleteRecords() async {
+    try {
+      await PredictionStorageService.clear();
+      await const AnalysisStorageService().clear();
+    } catch (error) {
+      appLog('[Auth] 통화 기록을 지우지 못함: ${error.runtimeType}');
     }
   }
 

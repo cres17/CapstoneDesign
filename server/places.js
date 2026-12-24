@@ -42,11 +42,13 @@ async function call(operation, params) {
   return Array.isArray(item) ? item : item ? [item] : [];
 }
 
-const cache = new Map(); // contentId -> { at, detail }
+const cache = new Map(); // 'contentId:종류' -> { at, detail }
 
 // 장소 한 곳의 상세 정보. 없는 장소면 null
 async function placeDetail(id, type) {
-  const saved = cache.get(id);
+  // 종류가 틀린 요청의 결과가 올바른 요청에 섞이지 않게 종류까지 함께 기억한다
+  const key = `${id}:${type}`;
+  const saved = cache.get(key);
   if (saved && Date.now() - saved.at < DAY) return saved.detail;
   const fields = TYPES[type];
   const optional = (operation, params) => call(operation, params).catch((err) => {
@@ -81,7 +83,7 @@ async function placeDetail(id, type) {
   // 일부만 읽었으면 다음에 다시 시도한다
   if (intro && images) {
     if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value);
-    cache.set(id, { at: Date.now(), detail });
+    cache.set(key, { at: Date.now(), detail });
   }
   return detail;
 }
