@@ -40,11 +40,11 @@
   <img src="docs/readme/screens/past.webp" width="49%" alt="통화마다 달라지는 호감도. 지난 결과 61점과 38점이 목록으로 남는다">
 </p>
 <p align="center">
-  <img src="docs/readme/screens/places.webp" width="49%" alt="두 사람의 중간에서 만날 곳. 가운데에서 400m 떨어진 식당을 추천한다">
+  <img src="docs/readme/screens/places.webp" width="49%" alt="두 사람의 중간에서 만날 곳. 가운데에서 400m 떨어진 식당을 사진과 함께 추천한다">
   <img src="docs/readme/screens/chat.webp" width="49%" alt="마음에 든 곳은 채팅으로. 식당 카드를 보내고 여는 시간과 쉬는 날을 확인한다">
 </p>
 
-화면에 나오는 사람과 점수, 가게는 모두 예시입니다.
+화면에 나오는 사람과 점수, 가게는 모두 예시입니다. 음식 사진은 Wikimedia Commons의 공개 사진입니다([출처](docs/readme/PHOTOS.md)).
 
 ## 아키텍처
 
