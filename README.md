@@ -33,18 +33,18 @@ R²는 남성 모델 0.587, 여성 모델 0.503이 나왔습니다. 다만 이 �
 통화부터 시작합니다. 통화내역에서 상대마다 어디까지 왔는지 보이고, 둘 다 동의하면 얼굴이 공개됩니다.
 
 <p align="center">
-  <img src="docs/readme/screens/home.webp" width="24%" alt="홈. 얼굴을 가린 두 사람 사이에 통화 버튼이 있다">
-  <img src="docs/readme/screens/history.webp" width="24%" alt="통화내역. 상대마다 통화, 사진 공개, 데이트 중 어느 단계인지 보인다">
-  <img src="docs/readme/screens/photos.webp" width="24%" alt="서로 동의해 사진이 공개된 화면">
-  <img src="docs/readme/screens/chat.webp" width="24%" alt="채팅. 추천받은 식당을 카드로 공유했다">
+  <img src="docs/readme/screens/home.webp" width="23%" alt="홈. 얼굴을 가린 두 사람 사이에 통화 버튼이 있다">
+  <img src="docs/readme/screens/history.webp" width="23%" alt="통화내역. 상대마다 통화, 사진 공개, 데이트 중 어느 단계인지 보인다">
+  <img src="docs/readme/screens/photos.webp" width="23%" alt="서로 동의해 사진이 공개된 화면">
+  <img src="docs/readme/screens/chat.webp" width="23%" alt="채팅. 추천받은 식당을 카드로 공유했다">
 </p>
 
 대화가 어땠는지는 여기서 확인합니다. 만나기로 했다면 두 사람의 가운데쯤에서 갈 만한 곳을 찾아 줍니다.
 
 <p align="center">
-  <img src="docs/readme/screens/prediction.webp" width="24%" alt="호감도 예측. 하트가 62점까지 차 있고 기본 50점에서 12점 올랐다">
-  <img src="docs/readme/screens/analysis.webp" width="24%" alt="대화 분석. 잘 드러난 부분과 아쉬운 부분을 나눠 보여 준다">
-  <img src="docs/readme/screens/places.webp" width="24%" alt="데이트 장소. 만날 상대를 고르고 중간 지점을 찾는다">
+  <img src="docs/readme/screens/prediction.webp" width="23%" alt="호감도 예측. 하트가 62점까지 차 있고 기본 50점에서 12점 올랐다">
+  <img src="docs/readme/screens/analysis.webp" width="23%" alt="대화 분석. 잘 드러난 부분과 아쉬운 부분을 나눠 보여 준다">
+  <img src="docs/readme/screens/places.webp" width="23%" alt="데이트 장소. 만날 상대를 고르고 중간 지점을 찾는다">
 </p>
 
 화면에 나오는 사람과 점수, 가게는 모두 예시입니다.
