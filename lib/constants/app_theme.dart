@@ -92,8 +92,10 @@ class AppTheme {
                   states.contains(WidgetState.disabled)
                       ? child ?? const SizedBox.shrink()
                       : DecoratedBox(
-                        decoration: const BoxDecoration(
+                        // 버튼 모양이 배경까지 잘라 주지는 않는다
+                        decoration: const ShapeDecoration(
                           gradient: AppColors.button,
+                          shape: StadiumBorder(),
                         ),
                         child: child,
                       ),
