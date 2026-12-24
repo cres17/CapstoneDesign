@@ -1,34 +1,35 @@
 <!doctype html>
 <html lang="ko">
 <meta charset="utf-8">
-<title>다온 이야기</title>
+<title>다온 문제 해결</title>
 <link rel="stylesheet" href="style.css">
 <style>:root { --main:#7a35b5; --point:#cb3564; --tint:#f3e6fa; }</style>
 <section class="story">
   <div class="box w3 to">
     <div class="no"><i>01</i>왜 생긴 문제인가</div>
     <h2>얼굴을 가린 소개팅이라<br>상대 반응을 읽기 어려움</h2>
-    <p>연애 경험이 적을수록 대화가 잘 되는지 몰라 위축됨</p>
+    <p>대화가 잘 되고 있는지 통화가 끝나도 알 수 없음. 대화 내용으로 호감을 예측해 알려 주기로 함</p>
   </div>
   <div class="box w3">
     <div class="no"><i>02</i>풀어야 했던 문제</div>
-    <h2>대화가 잘 되는지<br>판단할 기준이 없음</h2>
-    <p>기준을 만들려던 첫 모델은 <b>모든 대화를 '상승'으로 판단</b>. 평가가 0 · 0.5 · 1 세 단계뿐이라 차이를 가리지 못한 것이 원인</p>
+    <h2>첫 모델이 모든 대화를<br>'상승'으로 예측</h2>
+    <p>라벨이 <code>0 · 0.5 · 1</code> 세 값뿐이라 변화의 세기를 담지 못함. 대화를 통째로 넣어 <b>어느 발화에서 바뀌었는지</b>도 알 수 없었음</p>
   </div>
   <div class="box how w4 to">
     <div class="no"><i>03</i>어떻게 풀었나</div>
     <ul>
-      <li><span>1</span><b>3단계 평가를 0~1 점수로 다시 정의</b><p>발화를 직접 다시 라벨링하고, 여러 판단을 합쳐 점수 사이 간격을 고르게 맞춤</p></li>
-      <li><span>2</span><b>대화 전체 대신 시간에 따른 흐름을 봄</b><p>감정 변화에 관한 논문을 참고해 앞뒤 발화의 흐름으로 호감 변화를 판단</p></li>
-      <li><span>3</span><b>긴 대화를 끝까지 읽는 모델 선택</b><p>통화가 길어 뒷부분이 잘리던 문제를 여러 모델을 비교해 해결</p></li>
-      <li><span>4</span><b>앱에 연결해 실제 사용자로 확인</b><p>서버를 직접 만들어 앱에 잇고, 48명이 써 본 뒤 설문</p></li>
+      <li><span>1</span><b>라벨 전파로 연속 점수를 만듦</b><p>KoBigBird 임베딩으로 k-NN 그래프를 그리고, Snorkel 예측과 세 기준점(0, 0.5, 1)의 라벨을 이웃 발화로 퍼뜨림</p></li>
+      <li><span>2</span><b>발화 단위 양방향 회귀 모델</b><p>BiERU를 참고해 GNTB를 앞뒤 두 방향으로 돌리고, LSTM과 CNN 특징을 합쳐 발화마다 점수를 냄</p></li>
+      <li><span>3</span><b>얼굴을 찾기 전까지는 전부 흐리게</b><p>상대 화면을 0.5초마다 캡처해 ML Kit로 얼굴을 찾음. 못 찾으면 화면 전체를 흐림. 모두 기기 안에서 처리</p></li>
+      <li><span>4</span><b>사진 공개는 서버가 판단</b><p>두 사람의 동의가 DB에 모두 남아야 단계가 오르고, 사진과 채팅 API가 요청마다 단계를 다시 확인</p></li>
     </ul>
   </div>
   <div class="box result w2">
     <div class="no"><i>04</i>결과</div>
-    <div class="num"><strong>0.587</strong><span>남성 모델<br>호감 점수 예측 설명력 (R²)</span></div>
-    <div class="num"><strong>0.503</strong><span>여성 모델<br>호감 점수 예측 설명력 (R²)</span></div>
-    <div class="num"><strong>4.22점</strong><span>실사용자 48명 만족도<br>(5점 만점)</span></div>
+    <div class="num"><strong>R² 0.587</strong><span>남성 모델, 발화별 점수 회귀<br>(MSE 0.056)</span></div>
+    <div class="num"><strong>R² 0.503</strong><span>여성 모델, 발화별 점수 회귀<br>(MSE 0.045)</span></div>
+    <div class="num"><strong>4.22 / 5</strong><span>실사용자 48명 만족도</span></div>
+    <p class="note">R²는 학습 실험의 값. 앱에 붙은 모델은 따로 학습한 서빙용</p>
   </div>
 </section>
 </html>

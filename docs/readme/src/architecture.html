@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>다온 아키텍처</title>
+<link rel="stylesheet" href="style.css">
+<style>:root { --main:#7a35b5; --point:#cb3564; --tint:#f3e6fa; }</style>
+<section class="arch">
+  <h2>다온 아키텍처</h2>
+  <p>영상은 두 휴대폰이 직접 주고받고, 서버는 연결과 공개 단계, 통화 뒤 분석을 맡습니다.</p>
+  <div class="map" style="height:604px">
+    <div class="zone " style="left:0px;top:0px;width:1032px;height:196px">Flutter 앱<small>두 사람의 휴대폰</small></div>
+    <div class="zone p" style="left:0px;top:258px;width:1032px;height:156px">Node.js 서버</div>
+    <div class="zone g" style="left:0px;top:476px;width:1032px;height:128px">저장과 모델</div>
+    <svg class="wire" width="1032" height="604"><defs><marker id="em" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="5.6" markerHeight="5.6" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--main)"/></marker><marker id="sm" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="5.6" markerHeight="5.6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--main)"/></marker><marker id="ep" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="5.6" markerHeight="5.6" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--point)"/></marker><marker id="sp" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="5.6" markerHeight="5.6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--point)"/></marker><marker id="eg" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="5.6" markerHeight="5.6" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:#8b93a0"/></marker><marker id="sg" viewBox="0 0 10 10" refX="8.6" refY="5" markerWidth="5.6" markerHeight="5.6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:#8b93a0"/></marker></defs>
+      <path d="M340 112 L692 112" fill="none" style="stroke:var(--main)" stroke-width="2.4" stroke-linejoin="round" marker-start="url(#sm)" marker-end="url(#em)"/>
+      <path d="M200 174 L200 304" fill="none" style="stroke:var(--point)" stroke-width="2.4" stroke-linejoin="round" marker-start="url(#sp)" marker-end="url(#ep)"/>
+      <path d="M389 196 L389 304" fill="none" style="stroke:var(--point)" stroke-width="2.4" stroke-linejoin="round" marker-start="url(#sp)" marker-end="url(#ep)"/>
+      <path d="M641 196 L641 304" fill="none" style="stroke:var(--point)" stroke-width="2.4" stroke-linejoin="round" marker-start="url(#sp)" marker-end="url(#ep)"/>
+      <path d="M894 196 L894 304" fill="none" style="stroke:var(--point)" stroke-width="2.4" stroke-linejoin="round" marker-start="url(#sp)" marker-end="url(#ep)"/>
+      <path d="M389 394 L389 516" fill="none" style="stroke:#8b93a0" stroke-width="2.4" stroke-linejoin="round" marker-start="url(#sg)" marker-end="url(#eg)"/>
+      <path d="M603 394 L603 516" fill="none" style="stroke:#8b93a0" stroke-width="2.4" stroke-linejoin="round" marker-start="url(#sg)" marker-end="url(#eg)"/>
+      <path d="M807 394 L807 516" fill="none" style="stroke:#8b93a0" stroke-width="2.4" stroke-linejoin="round" marker-start="url(#sg)" marker-end="url(#eg)"/>
+      <path d="M929 394 L929 516" fill="none" style="stroke:#8b93a0" stroke-width="2.4" stroke-linejoin="round" marker-start="url(#sg)" marker-end="url(#eg)"/>
+    </svg>
+    <div class="node k" style="left:24px;top:52px;width:316px;height:122px"><i>3</i><b>통화 화면</b><span class="m">flutter_webrtc</span><span>상대 영상을 0.5초마다 캡처</span><span>ML Kit 얼굴 감지, 마스크 합성</span></div>
+    <div class="node " style="left:692px;top:52px;width:316px;height:122px"><b>상대 휴대폰</b><span class="m">flutter_webrtc</span><span>같은 앱, 같은 처리</span><span>통화 기록과 분석 결과는 기기에 저장</span></div>
+    <div class="node " style="left:24px;top:304px;width:226px;height:90px"><b>시그널링</b><span class="m">offer · answer</span><span class="m">ice-candidate</span></div>
+    <div class="node k" style="left:276px;top:304px;width:226px;height:90px"><i>4</i><b>동의와 공개 단계</b><span class="m">call_partners.step</span><span>사진, 채팅 접근 확인</span></div>
+    <div class="node " style="left:528px;top:304px;width:226px;height:90px"><b>통화 녹음 받아쓰기</b><span class="m">POST /api/stt</span></div>
+    <div class="node " style="left:780px;top:304px;width:228px;height:90px"><b>피드백과 호감도</b><span class="m">POST /api/analysis</span><span class="m">POST /api/predict</span></div>
+    <div class="node " style="left:24px;top:516px;width:478px;height:70px"><b>MySQL</b><span>회원, 동의 단계, 채팅, 프로필 사진 정보</span></div>
+    <div class="node o" style="left:520px;top:516px;width:164px;height:70px"><b>CLOVA Speech</b><span>음성을 글로</span></div>
+    <div class="node o" style="left:698px;top:516px;width:138px;height:70px"><b>OpenAI API</b><span>피드백 문장</span></div>
+    <div class="node k" style="left:850px;top:516px;width:158px;height:70px"><i>1 · 2</i><b>Flask 모델</b><span class="m">KoBigBird 남/여</span></div>
+    <div class="tag" style="left:516px;top:92px">WebRTC P2P</div>
+    <div class="tag" style="left:516px;top:134px">영상 · 음성</div>
+    <div class="tag" style="left:200px;top:228px">Socket.IO</div>
+    <div class="tag" style="left:389px;top:228px">HTTPS + JWT</div>
+    <div class="tag" style="left:641px;top:228px">AAC 녹음 → 대화문</div>
+    <div class="tag" style="left:894px;top:228px">대화문 → 점수, 피드백</div>
+    <div class="tag" style="left:389px;top:445px">SQL</div>
+    <div class="tag" style="left:603px;top:445px">HTTPS</div>
+    <div class="tag" style="left:795px;top:445px">HTTPS</div>
+    <div class="tag" style="left:929px;top:445px">POST /analyze</div>
+  </div>
+  <div class="legend"><div><i>1 · 2</i>호감도 모델</div><div><i>3</i>얼굴 가리기</div><div><i>4</i>공개 단계 판단</div></div>
+</section>
+</html>
