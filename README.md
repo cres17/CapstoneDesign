@@ -90,7 +90,7 @@ F  발화별 점수     P  이웃 발화로 옮겨 갈 비율     Y  처음 라�
   <img src="docs/readme/model.png" width="1120" alt="발화별 호감도 회귀 모델. 라벨 전파로 연속 라벨을 만들고, KoBigBird 벡터에 n-gram CNN을 더해 100차원으로 줄인 뒤, 양방향 GNTB와 LSTM, CNN 특징 추출을 거쳐 회귀 헤드가 발화마다 점수를 낸다.">
 </p>
 
-대화 하나를 배치 하나로 넣기 때문에 길어질수록 메모리가 모자랐습니다. 혼합 정밀도와 gradient checkpointing으로 줄였습니다.
+대화 하나를 배치 하나로 넣기 때문에 대화가 길수록 메모리를 많이 씁니다. 혼합 정밀도와 gradient checkpointing으로 사용량을 줄였습니다.
 
 | 모델 | MSE | R² |
 |---|---|---|
