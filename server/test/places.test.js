@@ -75,6 +75,11 @@ test('상세 정보를 글로 정리해 돌려주고 다음에는 다시 요청�
   assert.equal(calls.length, 3);
 });
 
+test('종류를 틀리게 요청한 결과가 올바른 요청에 섞이지 않는다', async () => {
+  assert.equal((await get('/api/date-spots/103?type=12')).json.hours, '');
+  assert.equal((await get('/api/date-spots/103?type=39')).json.hours, '11:30~21:00');
+});
+
 test('소개나 사진을 못 읽어도 나머지를 보여 주고, 다음에 다시 시도한다', async () => {
   failing = new Set(['detailIntro2', 'detailImage2']);
   const partial = await get('/api/date-spots/101?type=39');

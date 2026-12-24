@@ -29,7 +29,9 @@ class CallAnalysisJob {
 
   /// 서버의 STT·분석·예측 API와 기기 저장소를 쓰는 기본 구성.
   factory CallAnalysisJob.standard({void Function()? onChanged}) {
-    final analyses = AnalysisStorageService();
+    // 분석하는 사이에 다른 계정으로 바꿔도 통화한 사람의 기록에 저장한다
+    final owner = CallRecords.currentUser();
+    final analyses = AnalysisStorageService(owner: owner);
     return CallAnalysisJob(
       transcribe: ClovaSpeechService().requestSpeechToText,
       analyze: OpenAIService().analyzeConversation,
@@ -40,7 +42,9 @@ class CallAnalysisJob {
         return PredictionService.requestScore(conversation, gender);
       },
       saveAnalysis: analyses.saveAnalysis,
-      savePrediction: PredictionStorageService.savePrediction,
+      savePrediction:
+          (record) =>
+              PredictionStorageService.savePrediction(record, owner: owner),
       onChanged: onChanged,
     );
   }

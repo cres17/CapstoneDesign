@@ -87,6 +87,21 @@ test('여섯 장까지만 받고 한 장은 남긴다', async () => {
   assert.equal(files().length, 1);
 });
 
+test('두 장을 동시에 지워도 한 장은 남는다', async () => {
+  const ids = [(await add(1)).json.id, (await add(2)).json.id];
+  const results = await Promise.all(ids.map((id) => (
+    h.request(srv.baseUrl, 'DELETE', `/users/${me}/photos/${id}`, { token: myToken }))));
+  assert.deepEqual(results.map((res) => res.status).sort(), [200, 409]);
+  assert.equal((await list()).json.photos.length, 1);
+  assert.equal(files().length, 1);
+});
+
+test('사용자 번호가 숫자가 아니면 400을 돌려준다', async () => {
+  for (const url of ['/users/abc/photos', '/users/abc/photos/1', '/user-profile/1.5']) {
+    assert.equal((await h.request(srv.baseUrl, 'GET', url, { token: myToken })).status, 400, url);
+  }
+});
+
 test('이미지가 아닌 파일은 MIME을 속여도 남기지 않는다', async () => {
   const before = fs.readdirSync(DIR).length;
   const res = await h.upload(srv.baseUrl, `/users/${me}/photos`, 'photo', Buffer.from('<script>alert(1)</script>'), { token: myToken });

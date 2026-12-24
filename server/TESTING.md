@@ -11,7 +11,7 @@ npm ci
 npm test
 ```
 
-접속 정보는 `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_DATABASE` 환경변수로 바꿀 수 있다(기본값 `127.0.0.1 / root / root / daon_test`). 테스트는 시작할 때 테이블을 지우고 다시 만들므로 **운영 DB를 가리키지 않게 한다.** Node 22 이상이 필요하다.
+접속 정보는 `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_DATABASE` 환경변수로 바꿀 수 있다(기본값 `127.0.0.1 / 3306 / root / root / daon_test`). 테스트는 시작할 때 테이블을 지우고 다시 만들므로 **운영 DB를 가리키지 않게 한다.** Node 22 이상이 필요하다.
 
 ## 검사 범위
 

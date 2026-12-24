@@ -400,7 +400,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final confirmed = await confirmDelete(
       context,
       title: '회원 탈퇴',
-      message: '계정과 통화내역, 채팅, 프로필 사진이 모두 삭제되고 되돌릴 수 없어요.',
+      message: '계정과 통화내역, 채팅, 프로필 사진, 이 휴대폰에 저장된 분석과 호감도 기록이 모두 삭제되고 되돌릴 수 없어요.',
       action: '탈퇴하기',
     );
     if (!confirmed) return;

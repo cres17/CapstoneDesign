@@ -33,8 +33,8 @@ module.exports = function photoRoutes({ db, dir, requireAuth, requireSelf, uploa
 
   const remove = (file) => fs.rmSync(path.join(dir, path.basename(file)), { force: true });
 
-  async function photosOf(userId) {
-    const [rows] = await db.query(
+  async function photosOf(userId, conn = db) {
+    const [rows] = await conn.query(
       'SELECT id, file, position FROM profile_photos WHERE user_id = ? ORDER BY position, id', [userId]);
     return rows;
   }
@@ -58,6 +58,26 @@ module.exports = function photoRoutes({ db, dir, requireAuth, requireSelf, uploa
     return userId === req.user.id || (await partnerStep(req.user.id, userId)) >= 2;
   }
 
+  router.param('userId', (req, res, next, id) => (
+    /^\d{1,10}$/.test(id) ? next() : res.status(400).json({ error: '잘못된 요청' })));
+
+  // 같은 계정의 요청이 겹쳐도 사진 수를 지키도록 사용자 행을 잠그고 action을 한다
+  async function withUserLock(userId, action) {
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
+      const result = await action(conn);
+      await conn.commit();
+      return result;
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
   const handle = (name, action) => async (req, res) => {
     try {
       await action(req, res);
@@ -76,7 +96,6 @@ module.exports = function photoRoutes({ db, dir, requireAuth, requireSelf, uploa
 
   router.get('/users/:userId/photos', requireAuth, handle('사진 목록', async (req, res) => {
     const userId = Number(req.params.userId);
-    if (!Number.isInteger(userId)) return res.status(400).json({ error: '잘못된 요청' });
     if (!(await canSee(req, userId))) return res.status(403).json({ error: '사진 공개 전입니다.' });
     return res.json({ photos: (await photosOf(userId)).map((photo) => photo.id), max: MAX_PHOTOS });
   }));
@@ -92,39 +111,36 @@ module.exports = function photoRoutes({ db, dir, requireAuth, requireSelf, uploa
     handle('사진 추가', async (req, res) => {
       const file = accept(req);
       if (!file) return notImage(res);
-      const conn = await db.getConnection();
+      let id = null;
       try {
-        // 같은 계정이 동시에 올려도 최대 장수를 넘지 않도록 사용자 행을 잠근다
-        await conn.beginTransaction();
-        await conn.query('SELECT id FROM users WHERE id = ? FOR UPDATE', [req.user.id]);
-        const [[{ count, next }]] = await conn.query(
-          'SELECT COUNT(*) AS count, COALESCE(MAX(position) + 1, 0) AS next FROM profile_photos WHERE user_id = ?',
-          [req.user.id]);
-        if (count >= MAX_PHOTOS) {
-          await conn.rollback();
-          remove(file);
-          return res.status(409).json({ error: `사진은 ${MAX_PHOTOS}장까지 올릴 수 있어요.` });
-        }
-        const [result] = await conn.query(
-          'INSERT INTO profile_photos (user_id, file, position) VALUES (?, ?, ?)', [req.user.id, file, next]);
-        await conn.commit();
-        return res.status(201).json({ id: result.insertId });
-      } catch (err) {
-        await conn.rollback();
-        remove(file);
-        throw err;
+        id = await withUserLock(req.user.id, async (conn) => {
+          const [[{ count, next }]] = await conn.query(
+            'SELECT COUNT(*) AS count, COALESCE(MAX(position) + 1, 0) AS next FROM profile_photos WHERE user_id = ?',
+            [req.user.id]);
+          if (count >= MAX_PHOTOS) return null;
+          const [result] = await conn.query(
+            'INSERT INTO profile_photos (user_id, file, position) VALUES (?, ?, ?)', [req.user.id, file, next]);
+          return result.insertId;
+        });
       } finally {
-        conn.release();
+        if (id === null) remove(file);
       }
+      return id === null
+        ? res.status(409).json({ error: `사진은 ${MAX_PHOTOS}장까지 올릴 수 있어요.` })
+        : res.status(201).json({ id });
     }));
 
   router.delete('/users/:userId/photos/:photoId', requireAuth, requireSelf, handle('사진 삭제', async (req, res) => {
-    const photos = await photosOf(req.user.id);
-    const photo = photos.find((item) => item.id === Number(req.params.photoId));
+    const { photo, isLast } = await withUserLock(req.user.id, async (conn) => {
+      const photos = await photosOf(req.user.id, conn);
+      const photo = photos.find((item) => item.id === Number(req.params.photoId));
+      // 서로 사진을 공개한 상대에게 빈 프로필이 보이지 않게 한 장은 남긴다
+      const isLast = photos.length === 1;
+      if (photo && !isLast) await conn.query('DELETE FROM profile_photos WHERE id = ?', [photo.id]);
+      return { photo, isLast };
+    });
     if (!photo) return res.status(404).json({ error: '사진을 찾을 수 없습니다.' });
-    // 서로 사진을 공개한 상대에게 빈 프로필이 보이지 않게 한 장은 남긴다
-    if (photos.length === 1) return res.status(409).json({ error: '사진은 한 장 이상 있어야 해요.' });
-    await db.query('DELETE FROM profile_photos WHERE id = ?', [photo.id]);
+    if (isLast) return res.status(409).json({ error: '사진은 한 장 이상 있어야 해요.' });
     remove(photo.file);
     return res.json({ success: true });
   }));
@@ -155,7 +171,6 @@ module.exports = function photoRoutes({ db, dir, requireAuth, requireSelf, uploa
   // 대표 사진
   router.get('/user-profile/:userId', requireAuth, handle('대표 사진 보기', async (req, res) => {
     const userId = Number(req.params.userId);
-    if (!Number.isInteger(userId)) return res.status(400).send('잘못된 요청');
     if (!(await canSee(req, userId))) return res.status(403).send('사진 공개 전입니다');
     const [main] = await photosOf(userId);
     return main ? send(res, main.file) : res.status(404).send('이미지 없음');

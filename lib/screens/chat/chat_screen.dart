@@ -257,7 +257,6 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     // 서버는 연결 시 보낸 토큰으로 사용자를 확인하고, 참여한 방에만 입장시킨다
     final token = await ApiAuth.token();
     if (!mounted) return;
-    var connectedBefore = false;
     final socket = io.io(
       AppConfig.serverUrl,
       io.OptionBuilder()
@@ -273,9 +272,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         socket.emit('joinRoom', widget.roomId);
         if (!mounted) return;
         setState(() => _connected = true);
-        // 끊긴 동안 온 메시지를 다시 읽는다
-        if (connectedBefore) _load();
-        connectedBefore = true;
+        // 연결되기 전이나 끊긴 동안 온 메시지를 읽는다
+        _load();
       })
       ..onDisconnect((_) {
         if (mounted) setState(() => _connected = false);
@@ -304,7 +302,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
       final messages = await _api.messages(widget.roomId);
       if (mounted) {
         setState(() {
-          _messages = messages;
+          _messages = withArrived(messages, _messages ?? const []);
           _settled = messages.length;
         });
       }

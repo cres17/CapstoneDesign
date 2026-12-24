@@ -1,4 +1,5 @@
 import 'package:capstone_porj/models/analysis_summary.dart';
+import 'package:capstone_porj/models/chat.dart';
 import 'package:capstone_porj/models/date_spot.dart';
 import 'package:capstone_porj/models/relationship.dart';
 import 'package:capstone_porj/utils/date_label.dart';
@@ -105,6 +106,22 @@ void main() {
         throwsFormatException,
       );
     });
+  });
+
+  test('목록을 읽는 사이에 온 메시지를 잃지도, 두 번 보여 주지도 않는다', () {
+    ChatMessage message(int id) =>
+        ChatMessage(id: id, senderId: 2, text: '$id');
+    List<int?> ids(List<int> loaded, List<int> shown) => [
+      for (final message in withArrived(
+        loaded.map(message).toList(),
+        shown.map(message).toList(),
+      ))
+        message.id,
+    ];
+    expect(ids([1, 2], [3]), [1, 2, 3]);
+    expect(ids([1, 2, 3], [2, 3, 4]), [1, 2, 3, 4]);
+    expect(ids([], [1]), [1]);
+    expect(ids([1, 2], []), [1, 2]);
   });
 
   test('날짜는 올해면 월·일만, 시각은 오전·오후로 적는다', () {

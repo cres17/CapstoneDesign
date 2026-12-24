@@ -29,6 +29,19 @@ class ChatRoom {
   final DateTime? lastMessageAt;
 }
 
+/// 목록을 읽는 사이에 실시간으로 받은 메시지를 [loaded] 뒤에 잇는다.
+List<ChatMessage> withArrived(
+  List<ChatMessage> loaded,
+  List<ChatMessage> shown,
+) {
+  final last = loaded.lastOrNull?.id ?? 0;
+  return [
+    ...loaded,
+    for (final message in shown)
+      if ((message.id ?? 0) > last) message,
+  ];
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.senderId,
