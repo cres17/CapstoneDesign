@@ -1,0 +1,53 @@
+name: readme-shots
+on:
+  push:
+    branches: [tmp/readme-shots]
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Fonts
+        run: |
+          pip install -q fonttools
+          mkdir -p /tmp/fonts && cd /tmp/fonts
+          base=https://raw.githubusercontent.com/google/fonts/main/ofl
+          curl -sSLo Inter.ttf "$base/inter/Inter%5Bopsz,wght%5D.ttf"
+          curl -sSLo Montserrat.ttf "$base/montserrat/Montserrat%5Bwght%5D.ttf"
+          curl -sSLo NotoSansKR.ttf "$base/notosanskr/NotoSansKR%5Bwght%5D.ttf"
+          curl -sSLo NotoSansJP.ttf "$base/notosansjp/NotoSansJP%5Bwght%5D.ttf"
+          curl -sSLo NotoSansSC.ttf "$base/notosanssc/NotoSansSC%5Bwght%5D.ttf"
+          curl -sSLo Outfit.ttf "$base/outfit/Outfit%5Bwght%5D.ttf"
+          curl -sSLo JetBrainsMono.ttf "$base/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf"
+          python3 - <<'P'
+          from fontTools.ttLib import TTFont
+          from fontTools.varLib import instancer
+          W={'Thin':100,'ExtraLight':200,'Light':300,'Regular':400,'Medium':500,'SemiBold':600,'Bold':700,'ExtraBold':800,'Black':900}
+          for f in ('Inter','Montserrat','NotoSansKR','Outfit','JetBrainsMono','NotoSansJP','NotoSansSC'):
+              for n,w in W.items():
+                  t=TTFont(f+'.ttf'); ax={a.axisTag:(a.minValue,a.maxValue) for a in t['fvar'].axes}
+                  loc={'wght':max(ax['wght'][0],min(ax['wght'][1],w))}
+                  if 'opsz' in ax: loc['opsz']=14
+                  instancer.instantiateVariableFont(t,loc).save(f'{f}-{n}.ttf')
+          P
+      - name: Photos
+        run: mkdir -p /tmp/photos && python3 -m pip install -q pillow && python3 test/readme_shots/prep.py
+      - name: Draw
+        run: flutter test --update-goldens --dart-define=SCREENSHOTS=true test/readme_shots || true
+      - name: Keep
+        run: |
+          cd test/readme_shots/shots && ls -la
+          git init -q -b out && git add -A
+          git -c user.name=shots -c user.email=shots@localhost commit -qm "tmp: shots"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" out:refs/heads/tmp/readme-shots-out
