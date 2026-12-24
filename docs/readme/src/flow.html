@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>다온 구조</title>
+<link rel="stylesheet" href="style.css">
+<style>:root { --main:#7a35b5; --point:#cb3564; --tint:#f3e6fa; }</style>
+<section class="flow">
+  <h2>통화 한 번이 점수가 되기까지</h2>
+  <p>영상은 두 사람의 휴대폰 사이로만 오가고, 서버에는 통화가 끝난 뒤의 녹음만 갑니다.</p>
+  <div class="steps" style="grid-template-columns:repeat(5,minmax(0,1fr))">
+    <div class="step"><div class="pic"><img src="meeting.png" style="height:206px" alt=""></div><h3>얼굴을 가리고 통화</h3><p>ML Kit가 0.5초마다 찾고, 기기에서 마스크를 합성</p></div>
+    <div class="step"><div class="pic"><div class="wave"><i style="height:18px"></i><i style="height:34px"></i><i style="height:58px"></i><i style="height:40px"></i><i style="height:76px"></i><i style="height:96px"></i><i style="height:62px"></i><i style="height:30px"></i><i style="height:52px"></i><i style="height:88px"></i><i style="height:70px"></i><i style="height:44px"></i><i style="height:26px"></i><i style="height:48px"></i><i style="height:20px"></i></div></div><h3>녹음을 서버로</h3><p>AAC 파일을 통화가 끝난 뒤 한 번 업로드</p></div>
+    <div class="step"><div class="pic"><div class="talk"><i>주말에 뭐 하세요?</i><i class="me">한강에서 뛰어요</i><i>저도 좋아해요</i></div></div><h3>대화를 글로</h3><p>CLOVA Speech가 화자를 나눠 받아 적음</p></div>
+    <div class="step"><div class="pic"><div class="big">0.62<small>0에서 1 사이</small></div></div><h3>호감 점수를 계산</h3><p>KoBigBird 출력에 시그모이드. 남녀 모델이 따로</p></div>
+    <div class="step"><div class="pic"><img src="heart.png" style="width:158px" alt=""></div><h3>하트로 보여 줌</h3><p>100을 곱한 값이 기준 50에서 얼마나 움직였는지</p></div>
+  </div>
+  <div class="lanes" style="grid-template-columns:repeat(5,minmax(0,1fr))">
+    <div class="lane " style="grid-column:span 1"><b>휴대폰</b>Flutter, WebRTC</div>
+    <div class="lane b" style="grid-column:span 2"><b>앱 서버</b>Express. <code>/api/stt</code>, <code>/api/predict</code>. 외부 API 키는 여기에만</div>
+    <div class="lane b" style="grid-column:span 1"><b>모델 서버</b>Flask <code>/analyze</code></div>
+    <div class="lane " style="grid-column:span 1"><b>휴대폰</b>결과는 기기 JSON에</div>
+  </div>
+</section>
+<style>.talk{width:100%;padding:0 12px;display:grid;gap:9px}.talk i{font-style:normal;font-size:15px;font-weight:600;background:#fff;border-radius:14px 14px 14px 4px;padding:8px 12px;justify-self:start}.talk .me{background:var(--main);color:#fff;border-radius:14px 14px 4px 14px;justify-self:end}.wave{display:flex;align-items:center;gap:5px}.wave i{width:6px;border-radius:3px;background:var(--main)}</style>
+</html>
