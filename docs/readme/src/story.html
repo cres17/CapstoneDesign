@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>다온 이야기</title>
+<link rel="stylesheet" href="style.css">
+<style>:root { --main:#7a35b5; --point:#cb3564; --tint:#f3e6fa; }</style>
+<section class="story">
+  <div class="box w3 to">
+    <div class="no"><i>01</i>왜 생긴 문제인가</div>
+    <h2>얼굴을 가린 소개팅이라<br>상대 반응을 읽기 어려움</h2>
+    <p>연애 경험이 적을수록 대화가 잘 되는지 몰라 위축됨</p>
+  </div>
+  <div class="box w3">
+    <div class="no"><i>02</i>풀어야 했던 문제</div>
+    <h2>대화가 잘 되는지<br>판단할 기준이 없음</h2>
+    <p>기준을 만들려던 첫 모델은 <b>모든 대화를 '상승'으로 판단</b>. 평가가 0 · 0.5 · 1 세 단계뿐이라 차이를 가리지 못한 것이 원인</p>
+  </div>
+  <div class="box how w4 to">
+    <div class="no"><i>03</i>어떻게 풀었나</div>
+    <ul>
+      <li><span>1</span><b>3단계 평가를 0~1 점수로 다시 정의</b><p>발화를 직접 다시 라벨링하고, 여러 판단을 합쳐 점수 사이 간격을 고르게 맞춤</p></li>
+      <li><span>2</span><b>대화 전체 대신 시간에 따른 흐름을 봄</b><p>감정 변화에 관한 논문을 참고해 앞뒤 발화의 흐름으로 호감 변화를 판단</p></li>
+      <li><span>3</span><b>긴 대화를 끝까지 읽는 모델 선택</b><p>통화가 길어 뒷부분이 잘리던 문제를 여러 모델을 비교해 해결</p></li>
+      <li><span>4</span><b>앱에 연결해 실제 사용자로 확인</b><p>서버를 직접 만들어 앱에 잇고, 48명이 써 본 뒤 설문</p></li>
+    </ul>
+  </div>
+  <div class="box result w2">
+    <div class="no"><i>04</i>결과</div>
+    <div class="num"><strong>0.587</strong><span>남성 모델<br>호감 점수 예측 설명력 (R²)</span></div>
+    <div class="num"><strong>0.503</strong><span>여성 모델<br>호감 점수 예측 설명력 (R²)</span></div>
+    <div class="num"><strong>4.22점</strong><span>실사용자 48명 만족도<br>(5점 만점)</span></div>
+  </div>
+</section>
+</html>
